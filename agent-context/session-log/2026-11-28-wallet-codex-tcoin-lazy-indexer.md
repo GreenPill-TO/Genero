@@ -71,3 +71,12 @@
 - summary: Updated the technical and functional specifications to state the observable reviewed contract: deliberate retries may reach strict stale recovery without duplicating an active attempt; observation cancellation is subscriber-isolated; Dev/Preview voucher refreshes require end-to-end Celo Sepolia `11142220` scope; and legacy transaction history is explicitly unavailable outside Production rather than appearing empty or refreshed.
 - validation: Documentation-only follow-up; `git diff --check` passed. The preceding source commit passed the Node 22 focused 10-file / 59-test matrix, CI TypeScript, focused ESLint and the wallet-operations Deno check.
 - follow-ups: No source behaviour, deployment target, hosted state or Production gate changed in this follow-up. Parent owns final revalidation and delivery.
+
+## 2026-11-28T22:37:30.000Z - Bind legacy history to resolved Production context
+
+- agent: Wriley #102 (Codex specialist for `codex:01a1ce37-91b5-7bc1-b93f-1d28c5195166`)
+- branch: `codex/tcoin-lazy-indexer`
+- head: `fd2ee9e` (pre-repair commit)
+- summary: Closed the remaining history-scope boundary by requiring both the independently resolved app context environment to be `production` and the requested chain to be `42220` before any legacy identity or transaction-ledger read. A caller-controlled `42220` query now fails closed with zero database reads in staging or unknown context, while explicit Production compatibility remains unchanged.
+- validation: Actual Node `v22.23.3`; focused wallet-operations and TransactionHistoryTab suites passed 10 tests; CI TypeScript passed; `deno check supabase/functions/wallet-operations/index.ts` passed; `git diff --check` passed.
+- follow-ups: Parent owns final risk revalidation and delivery. No hosted function, database, browser, chain, scheduler or Production action was run.

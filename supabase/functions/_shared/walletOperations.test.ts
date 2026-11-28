@@ -20,7 +20,7 @@ describe("walletOperations transaction ledger handling", () => {
     ).toBe(false);
   });
 
-  it("returns an empty transaction history when the legacy ledger is unavailable", async () => {
+  it("preserves explicit Production 42220 history compatibility when the legacy ledger is unavailable", async () => {
     const query = {
       select: () => query,
       eq: () => query,
@@ -84,7 +84,7 @@ describe("walletOperations transaction ledger handling", () => {
       getWalletTransactionHistory({
         supabase,
         userId: 1,
-        appContext: { citySlug: "tcoin", appInstanceId: 1 },
+        appContext: { citySlug: "tcoin", appInstanceId: 1, environment: "production" },
         chainId: 42220,
       })
     ).resolves.toEqual({ transactions: [] });
@@ -93,10 +93,25 @@ describe("walletOperations transaction ledger handling", () => {
   it("refuses unscoped Celo Sepolia history before reading the legacy transaction table", async () => {
     const from = vi.fn();
     await expect(getWalletTransactionHistory({
-      supabase: { from }, userId: 1, appContext: { citySlug: "tcoin", appInstanceId: 1 }, chainId: 11142220,
+      supabase: { from }, userId: 1,
+      appContext: { citySlug: "tcoin", appInstanceId: 1, environment: "staging" }, chainId: 11142220,
     })).rejects.toThrow("until the wallet ledger is chain-scoped");
     expect(from).not.toHaveBeenCalled();
   });
+
+  it.each(["staging", undefined])(
+    "refuses a forged 42220 history request in %s context before any database read",
+    async (environment) => {
+      const from = vi.fn();
+      await expect(getWalletTransactionHistory({
+        supabase: { from },
+        userId: 1,
+        appContext: { citySlug: "tcoin", appInstanceId: 1, environment },
+        chainId: 42220,
+      })).rejects.toThrow("until the wallet ledger is chain-scoped");
+      expect(from).not.toHaveBeenCalled();
+    }
+  );
 
   it("rejects transfer bookkeeping when the requested user id does not match the authenticated user", async () => {
     await expect(
