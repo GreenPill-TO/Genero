@@ -32,6 +32,21 @@ describe("triggerIndexerTouch", () => {
       .rejects.toThrow("did not match its receipt");
   });
 
+  it("does not let one cancelled subscriber poison another subscriber to the same receipt", async () => {
+    let release!: (response: Response) => void;
+    const fetchMock = vi.spyOn(window, "fetch").mockImplementation(() => new Promise<Response>((resolve) => { release = resolve; }));
+    const firstController = new AbortController();
+    const secondController = new AbortController();
+    const options = { requestId: 12, scopeKey: "tcoin:11142220" };
+    const first = observeIndexerTouchRequest({ ...options, signal: firstController.signal });
+    const second = observeIndexerTouchRequest({ ...options, signal: secondController.signal });
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    firstController.abort();
+    await expect(first).rejects.toMatchObject({ name: "AbortError" });
+    release(Response.json({ requestId: 12, scopeKey: "tcoin:11142220", chainId: 11142220, status: "completed", runStatus: "success", completedAt: "now" }));
+    await expect(second).resolves.toMatchObject({ runStatus: "success" });
+  });
+
   it("lets two authenticated participants observe the same coalesced job to completion", async () => {
     h.getSession
       .mockResolvedValueOnce({ data: { session: { access_token: "user-a-token" } }, error: null })

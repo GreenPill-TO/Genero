@@ -44,7 +44,7 @@ const claimed = {
   requestedAt: "now", claimedAt: "now", attemptCount: 1, runAttemptId: "00000000-0000-0000-0000-000000000088",
 };
 
-function installFetch(options?: { firstWakeUnavailable?: boolean }) {
+function installFetch(options?: { firstWakeUnavailable?: boolean; statusFetch?: (init?: RequestInit) => Promise<Response> }) {
   vi.stubGlobal("fetch", vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
     if (url === "/api/indexer/touch") {
@@ -59,6 +59,7 @@ function installFetch(options?: { firstWakeUnavailable?: boolean }) {
       });
     }
     if (url.startsWith("/api/indexer/status?requestId=")) {
+      if (options?.statusFetch) return options.statusFetch(init);
       return Response.json(await h.status(), { status: 200 });
     }
     throw new Error(`Unexpected fetch target: ${url}`);
@@ -94,6 +95,30 @@ describe("actual wallet UI lazy indexer chain", () => {
     expect(h.enqueue).not.toHaveBeenCalled();
     expect(h.claim).not.toHaveBeenCalled();
     expect(h.worker).not.toHaveBeenCalled();
+  });
+
+  it("restarts an outstanding exact-status read after dashboard cleanup without losing revision", async () => {
+    let statusCalls = 0;
+    installFetch({
+      statusFetch: async (init) => {
+        statusCalls += 1;
+        if (statusCalls === 1) {
+          return new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")), { once: true });
+          });
+        }
+        return Response.json({ requestId: 88, scopeKey: profile.scopeKey, chainId: 11142220, status: "completed", runStatus: "success", completedAt: "2026-11-28T00:00:00Z" });
+      },
+    });
+    window.sessionStorage.setItem("indexer-touch:receipt:v1", JSON.stringify({
+      requestId: 88, scopeKey: profile.scopeKey, dispatchStatus: "accepted", queued: true, skipped: false,
+    }));
+    const firstDashboard = render(<DashboardPage />);
+    await waitFor(() => expect(statusCalls).toBe(1));
+    firstDashboard.unmount();
+    render(<React.StrictMode><DashboardPage /></React.StrictMode>);
+    await waitFor(() => expect(screen.getByTestId("wallet-data-revision").textContent).toContain("revision 1"));
+    expect(statusCalls).toBeGreaterThanOrEqual(2);
   });
 
   it("coalesces actual Refresh and History actions into one effective job", async () => {

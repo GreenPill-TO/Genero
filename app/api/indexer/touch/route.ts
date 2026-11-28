@@ -113,7 +113,7 @@ export async function POST(req: Request) {
       runStatus: result.runStatus,
     };
 
-    const shouldWake = result.queued || result.reason === "already_queued";
+    const shouldWake = result.queued || result.reason === "already_queued" || result.reason === "already_running";
     const dispatch = shouldWake
       ? await dispatchIndexerWake({ bearer, scopeKey: payload.scopeKey, requestId: result.requestId })
       : { dispatchStatus: "not_requested" as const, reason: result.reason };

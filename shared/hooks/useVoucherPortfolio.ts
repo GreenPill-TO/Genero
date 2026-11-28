@@ -3,7 +3,16 @@
 import { useCallback, useEffect, useState } from "react";
 import type { VoucherPortfolio } from "@shared/lib/vouchers/types";
 
-export function useVoucherPortfolio(options?: { citySlug?: string; enabled?: boolean; dataRevision?: number }) {
+function resolveVoucherReadChainId(explicitChainId?: number) {
+  const environment = (process.env.NEXT_PUBLIC_APP_ENVIRONMENT ?? "").trim().toLowerCase();
+  if (environment === "production") return explicitChainId ?? 42220;
+  if (!["local", "development", "staging"].includes(environment)) return null;
+  const configured = Number(process.env.NEXT_PUBLIC_TCOIN_READ_CHAIN_ID ?? "");
+  if (configured !== 11142220 || (explicitChainId != null && explicitChainId !== configured)) return null;
+  return configured;
+}
+
+export function useVoucherPortfolio(options?: { citySlug?: string; chainId?: number; enabled?: boolean; dataRevision?: number }) {
   const citySlug = options?.citySlug ?? "tcoin";
   const enabled = options?.enabled ?? true;
   const dataRevision = options?.dataRevision ?? 0;
@@ -22,7 +31,10 @@ export function useVoucherPortfolio(options?: { citySlug?: string; enabled?: boo
     setError(null);
 
     try {
-      const response = await fetch(`/api/vouchers/portfolio?citySlug=${encodeURIComponent(citySlug)}`, {
+      const chainId = resolveVoucherReadChainId(options?.chainId);
+      if (!chainId) throw new Error("Celo Sepolia voucher reads are not configured.");
+      const params = new URLSearchParams({ citySlug, chainId: String(chainId) });
+      const response = await fetch(`/api/vouchers/portfolio?${params.toString()}`, {
         credentials: "include",
       });
 
@@ -39,7 +51,7 @@ export function useVoucherPortfolio(options?: { citySlug?: string; enabled?: boo
     } finally {
       setLoading(false);
     }
-  }, [citySlug, dataRevision, enabled]);
+  }, [citySlug, dataRevision, enabled, options?.chainId]);
 
   useEffect(() => {
     void refresh();

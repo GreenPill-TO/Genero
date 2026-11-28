@@ -52,11 +52,13 @@ export async function handleRequest(req: Request): Promise<Response> {
       input: resolveAppContextInput(req, body),
     });
     const serviceRole = createServiceRoleClient({ purpose: `wallet operations ${pathname} operation` });
+    const url = new URL(req.url);
 
     const base = {
       supabase: serviceRole,
       userId: Number(scoped.userRow.id),
       appContext: scoped.appContext,
+      chainId: Number(url.searchParams.get("chainId") ?? 0),
     };
 
     if (req.method === "GET" && pathname === "/contacts") {

@@ -236,7 +236,7 @@ describe("executeClaimedStrictIndexerTouchRequest", () => {
     client: {} as never,
     profile: {
       citySlug: "tcoin", chainId: 11142220 as const, scopeKey: "tcoin:11142220", rpcUrl: "https://rpc.example.test", cityVersion: 1,
-      contracts: { TCOIN: "0x0000000000000000000000000000000000000001" }, poolAddresses: [], initialBlock: 0, maxBlocksPerRun: 10,
+      contracts: { TCOIN: "0x0000000000000000000000000000000000000001" as const }, poolAddresses: [], initialBlock: 0, maxBlocksPerRun: 10,
     },
     request: {
       requestId: 12, scopeKey: "tcoin:11142220", citySlug: "tcoin", chainId: 11142220, source: "test",

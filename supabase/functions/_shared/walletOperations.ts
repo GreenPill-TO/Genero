@@ -5,6 +5,7 @@ type WalletOperationsContext = {
     citySlug: string;
     appInstanceId: number;
   };
+  chainId?: number;
 };
 
 type WalletIdentityRow = {
@@ -728,6 +729,9 @@ function buildTransactionHistory(rows: any[], myWalletSet: Set<string>) {
 }
 
 export async function getWalletTransactionHistory(options: WalletOperationsContext) {
+  if (options.chainId !== 42220) {
+    throw new Error("Celo Sepolia transaction history is unavailable until the wallet ledger is chain-scoped.");
+  }
   const myWallets = await listWalletsForUser({ supabase: options.supabase, userId: options.userId });
   if (myWallets.length === 0) {
     return { transactions: [] };

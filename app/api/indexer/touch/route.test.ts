@@ -59,4 +59,12 @@ describe("POST /api/indexer/touch", () => {
     await expect(response.json()).resolves.toMatchObject({ queued: false, dispatchStatus: "unavailable", reason: "wake_unreachable", requestId: 42 });
     expect(h.dispatch).toHaveBeenCalledTimes(1);
   });
+
+  it("wakes an already-running request so an explicit click can recover a stale receiver claim", async () => {
+    h.rpc.mockResolvedValue({ data: { scopeKey: "tcoin:11142220", runStatus: "running", queued: false, skipped: true, reason: "already_running", requestId: 43 }, error: null });
+    const response = await POST(request());
+    expect(response.status).toBe(200);
+    expect(h.dispatch).toHaveBeenCalledWith({ bearer: "verified-user-token", scopeKey: "tcoin:11142220", requestId: 43 });
+    await expect(response.json()).resolves.toMatchObject({ dispatchStatus: "accepted", requestId: 43 });
+  });
 });

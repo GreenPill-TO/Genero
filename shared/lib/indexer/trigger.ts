@@ -2,7 +2,13 @@ import type { IndexerScopeStatus, IndexerTouchRequestStatus, IndexerTouchRespons
 import { createClient } from "@shared/lib/supabase/client";
 
 const IN_FLIGHT_TOUCHES = new Map<string, Promise<IndexerTouchResponse>>();
-const IN_FLIGHT_OBSERVATIONS = new Map<string, Promise<IndexerTouchRequestStatus>>();
+type ObservationRecord = {
+  controller: AbortController;
+  promise: Promise<IndexerTouchRequestStatus>;
+  subscribers: Set<symbol>;
+  settled: boolean;
+};
+const IN_FLIGHT_OBSERVATIONS = new Map<string, ObservationRecord>();
 const RECEIPT_STORAGE_KEY = "indexer-touch:receipt:v1";
 export const INDEXER_TOUCH_RECEIPT_EVENT = "indexer-touch-receipt";
 
@@ -83,17 +89,21 @@ export async function observeIndexerTouchRequest(options: {
   intervalMs?: number;
 }): Promise<IndexerTouchRequestStatus> {
   const key = `${options.scopeKey}:${options.requestId}`;
-  const existing = IN_FLIGHT_OBSERVATIONS.get(key);
-  if (existing) return existing;
-  const observation = (async () => {
+  let record = IN_FLIGHT_OBSERVATIONS.get(key);
+  if (!record || record.controller.signal.aborted) {
+    const controller = new AbortController();
+    record = { controller, subscribers: new Set(), settled: false, promise: Promise.resolve(null as never) };
+    const currentRecord = record;
+    record.promise = (async () => {
     const { data, error } = await createClient().auth.getSession();
     const accessToken = data.session?.access_token?.trim();
     if (error || !accessToken) throw new Error("Sign in before observing wallet refresh.");
     const maxAttempts = Math.max(1, Math.min(options.maxAttempts ?? 120, 840));
     for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
-      if (options.signal?.aborted) throw new DOMException("Aborted", "AbortError");
+      if (controller.signal.aborted) throw new DOMException("Aborted", "AbortError");
       const response = await fetch(`/api/indexer/status?requestId=${options.requestId}`, {
         method: "GET", headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
+        signal: controller.signal,
       });
       const body = await response.json() as IndexerTouchRequestStatus | { error?: string };
       if (!response.ok) throw new Error("error" in body ? body.error : "Wallet refresh status unavailable.");
@@ -102,15 +112,47 @@ export async function observeIndexerTouchRequest(options: {
         throw new Error("Wallet refresh status did not match its receipt.");
       }
       if (status.status === "completed" || status.status === "failed") return status;
-      await waitForNextStatusRead(options.intervalMs ?? 1_000, options.signal);
+      await waitForNextStatusRead(options.intervalMs ?? 1_000, controller.signal);
     }
     throw new Error("Wallet refresh status observation reached its limit.");
-  })();
-  IN_FLIGHT_OBSERVATIONS.set(key, observation);
+    })();
+    void record.promise.finally(() => {
+      currentRecord.settled = true;
+      if (currentRecord.subscribers.size === 0 && IN_FLIGHT_OBSERVATIONS.get(key) === currentRecord) {
+        IN_FLIGHT_OBSERVATIONS.delete(key);
+      }
+    }).catch(() => undefined);
+    IN_FLIGHT_OBSERVATIONS.set(key, record);
+  }
+  const subscriber = Symbol(key);
+  record.subscribers.add(subscriber);
+  let abortListener: (() => void) | undefined;
+  let released = false;
+  const releaseSubscriber = () => {
+    if (released) return;
+    released = true;
+    record.subscribers.delete(subscriber);
+    if (record.subscribers.size === 0) {
+      if (!record.settled) record.controller.abort();
+      if (IN_FLIGHT_OBSERVATIONS.get(key) === record) IN_FLIGHT_OBSERVATIONS.delete(key);
+    }
+  };
   try {
-    return await observation;
+    if (!options.signal) return await record.promise;
+    if (options.signal.aborted) throw new DOMException("Aborted", "AbortError");
+    return await Promise.race([
+      record.promise,
+      new Promise<never>((_resolve, reject) => {
+        abortListener = () => {
+          releaseSubscriber();
+          reject(new DOMException("Aborted", "AbortError"));
+        };
+        options.signal?.addEventListener("abort", abortListener, { once: true });
+      }),
+    ]);
   } finally {
-    if (IN_FLIGHT_OBSERVATIONS.get(key) === observation) IN_FLIGHT_OBSERVATIONS.delete(key);
+    if (abortListener) options.signal?.removeEventListener("abort", abortListener);
+    releaseSubscriber();
   }
 }
 

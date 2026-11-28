@@ -72,6 +72,15 @@ describe("handleIndexerWake", () => {
     await waitForRetainedWakeRunsForTests();
   });
 
+  it("reports an active non-stale request without starting duplicate execution", async () => {
+    h.claim.mockResolvedValue(null);
+    const runClaimedWorker = vi.fn();
+    const response = await handleIndexerWake(wakeRequest(), dependencies({ runClaimedWorker }));
+    expect(response.status).toBe(202);
+    await expect(response.json()).resolves.toMatchObject({ status: "running", requestId: 4 });
+    expect(runClaimedWorker).not.toHaveBeenCalled();
+  });
+
   it("contains malformed and claim failures so the same HTTP server handles a following request", async () => {
     h.claim.mockRejectedValueOnce(new Error("database unavailable")).mockResolvedValueOnce(null);
     const server = http.createServer(createIndexerWakeNodeHandler(dependencies()));

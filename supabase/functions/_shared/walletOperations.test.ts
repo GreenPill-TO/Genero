@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { __testOnly__, getWalletTransactionHistory, recordWalletTransfer } from "./walletOperations";
 
 describe("walletOperations transaction ledger handling", () => {
@@ -85,8 +85,17 @@ describe("walletOperations transaction ledger handling", () => {
         supabase,
         userId: 1,
         appContext: { citySlug: "tcoin", appInstanceId: 1 },
+        chainId: 42220,
       })
     ).resolves.toEqual({ transactions: [] });
+  });
+
+  it("refuses unscoped Celo Sepolia history before reading the legacy transaction table", async () => {
+    const from = vi.fn();
+    await expect(getWalletTransactionHistory({
+      supabase: { from }, userId: 1, appContext: { citySlug: "tcoin", appInstanceId: 1 }, chainId: 11142220,
+    })).rejects.toThrow("until the wallet ledger is chain-scoped");
+    expect(from).not.toHaveBeenCalled();
   });
 
   it("rejects transfer bookkeeping when the requested user id does not match the authenticated user", async () => {
