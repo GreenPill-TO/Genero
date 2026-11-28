@@ -228,9 +228,7 @@ describe("useAuth", () => {
       expect(mockFetchUserByContact).toHaveBeenCalled();
     });
 
-    await waitFor(() => {
-      expect(mockTriggerIndexerTouch).toHaveBeenCalledTimes(1);
-    });
+    expect(mockTriggerIndexerTouch).not.toHaveBeenCalled();
 
     expect(getSessionSnapshot()?.access_token).toBe("access-token");
 
@@ -286,7 +284,7 @@ describe("useAuth", () => {
     expect(unsubscribeMock).toHaveBeenCalledTimes(1);
   });
 
-  it("fans auth state changes out to every active query client without duplicating indexer touches", async () => {
+  it("fans auth state changes out without triggering passive indexing", async () => {
     const first = renderHook(() => useAuth(), { wrapper });
     const second = renderHook(() => useAuth(), { wrapper: secondaryWrapper });
 
@@ -308,7 +306,7 @@ describe("useAuth", () => {
       expect(mockFetchUserByContact).toHaveBeenCalledTimes(2);
     });
 
-    expect(mockTriggerIndexerTouch).toHaveBeenCalledTimes(1);
+    expect(mockTriggerIndexerTouch).not.toHaveBeenCalled();
 
     first.unmount();
     second.unmount();

@@ -365,6 +365,7 @@ export async function discoverTrackedPools(options: {
   client: PublicClient;
   cityContracts: CityContractSet;
   poolLimit?: number;
+  strictPoolAddresses?: Address[];
 }) {
   const { supabase, client, cityContracts } = options;
   const nowIso = new Date().toISOString();
@@ -382,14 +383,21 @@ export async function discoverTrackedPools(options: {
     cityContracts.torontoCoinRuntime?.cplTcoin,
   ].filter((value): value is Address => Boolean(value));
 
-  const [indexedPoolAddresses, registeredTorontoCoinPools] = await Promise.all([
-    readPoolAddresses(client, poolLimit),
-    readTorontoCoinRegisteredPoolAddresses(client, cityContracts),
-  ]);
-  const poolAddresses = Array.from(new Set([...indexedPoolAddresses, ...registeredTorontoCoinPools]));
-  for (const requiredPool of REQUIRED_POOL_ADDRESSES) {
-    if (!poolAddresses.some((existing) => existing.toLowerCase() === requiredPool.toLowerCase())) {
-      poolAddresses.push(requiredPool);
+  let poolAddresses: Address[];
+  if (options.strictPoolAddresses) {
+    poolAddresses = Array.from(
+      new Map(options.strictPoolAddresses.map((address) => [address.toLowerCase(), getAddress(address)])).values()
+    );
+  } else {
+    const [indexedPoolAddresses, registeredTorontoCoinPools] = await Promise.all([
+      readPoolAddresses(client, poolLimit),
+      readTorontoCoinRegisteredPoolAddresses(client, cityContracts),
+    ]);
+    poolAddresses = Array.from(new Set([...indexedPoolAddresses, ...registeredTorontoCoinPools]));
+    for (const requiredPool of REQUIRED_POOL_ADDRESSES) {
+      if (!poolAddresses.some((existing) => existing.toLowerCase() === requiredPool.toLowerCase())) {
+        poolAddresses.push(requiredPool);
+      }
     }
   }
 
@@ -402,7 +410,7 @@ export async function discoverTrackedPools(options: {
     const isRequiredPool =
       poolAddress.toLowerCase() === REQUIRED_POOL_COMPONENTS.pool.toLowerCase();
 
-    if (isRequiredPool) {
+    if (!options.strictPoolAddresses && isRequiredPool) {
       details.tokenRegistry = details.tokenRegistry ?? REQUIRED_POOL_COMPONENTS.tokenRegistry;
       details.tokenLimiter = details.tokenLimiter ?? REQUIRED_POOL_COMPONENTS.tokenLimiter;
       details.quoter = details.quoter ?? REQUIRED_POOL_COMPONENTS.quoter;

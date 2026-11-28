@@ -32,7 +32,7 @@ describe("AccountCard", () => {
       />
     );
 
-    expect(useTokenBalanceMock).toHaveBeenCalledWith("0xabc123");
+    expect(useTokenBalanceMock).toHaveBeenCalledWith("0xabc123", { dataRevision: 0 });
     expect(screen.queryByRole("link", { name: /View on Explorer/i })).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: /View transaction history/i }));

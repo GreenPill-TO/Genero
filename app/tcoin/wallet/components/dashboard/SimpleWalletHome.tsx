@@ -7,7 +7,7 @@ import { useModal } from "@shared/contexts/ModalContext";
 import { walletActionButtonClass, walletBadgeClass, walletPanelClass, walletPanelMutedClass } from "./authenticated-ui";
 import { LuChevronDown } from "react-icons/lu";
 
-export function SimpleWalletHome({ tokenLabel = "TCOIN" }: { tokenLabel?: string }) {
+export function SimpleWalletHome({ tokenLabel = "TCOIN", dataRevision = 0 }: { tokenLabel?: string; dataRevision?: number }) {
   const { userData } = useAuth();
   const { openModal, closeModal } = useModal();
   const [isBuyMenuOpen, setIsBuyMenuOpen] = useState(false);
@@ -16,7 +16,7 @@ export function SimpleWalletHome({ tokenLabel = "TCOIN" }: { tokenLabel?: string
   const { walletAddress: senderWallet } = useCurrentWalletAddress({
     enabled: Boolean(userId),
   });
-  const { balance } = useTokenBalance(senderWallet);
+  const { balance, error: balanceError } = useTokenBalance(senderWallet, { dataRevision });
   const { exchangeRate, fallbackMessage } = useControlVariables();
   const parsedBalance = Number.parseFloat(balance || "0") || 0;
 
@@ -82,10 +82,10 @@ export function SimpleWalletHome({ tokenLabel = "TCOIN" }: { tokenLabel?: string
           <div className="space-y-2">
             <h2 className="text-2xl font-semibold tracking-[-0.04em]">Available balance</h2>
             <p className="text-4xl font-semibold tracking-[-0.06em] sm:text-5xl">
-              {formatNumber(parsedBalance)}
+              {balanceError ? "Unavailable" : formatNumber(parsedBalance)}
             </p>
             <p className="text-lg text-muted-foreground">
-              {formatNumber(parsedBalance * exchangeRate, true)} CAD
+              {balanceError ? "Celo Sepolia balance is not configured." : `${formatNumber(parsedBalance * exchangeRate, true)} CAD`}
             </p>
           </div>
         </div>

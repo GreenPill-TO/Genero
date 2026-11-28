@@ -113,11 +113,12 @@ export async function getWalletRecents(appContext?: AppScopeInput | null): Promi
 }
 
 export async function getWalletTransactionHistory(
-  appContext?: AppScopeInput | null
+  input?: (AppScopeInput & { chainId?: number }) | null
 ): Promise<WalletTransactionsResponse> {
-  return invokeEdgeFunction<WalletTransactionsResponse>("wallet-operations", "/transactions/history", {
+  const chainId = typeof input?.chainId === "number" ? input.chainId : 0;
+  return invokeEdgeFunction<WalletTransactionsResponse>("wallet-operations", `/transactions/history?chainId=${chainId}`, {
     method: "GET",
-    appContext,
+    appContext: input,
   });
 }
 

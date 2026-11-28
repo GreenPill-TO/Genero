@@ -1,5 +1,16 @@
 # Functional Specification: Genero
 
+## User-triggered wallet refresh
+
+- The authenticated wallet stays idle until the user opens the wallet, selects History, or clicks **Refresh wallet data**. Old one- and five-minute windows, focus/visibility changes, sign-in notifications, SpareChange and contract-management renders do not start indexing.
+- The control reports whether work was dispatched, remains queued because the worker is unavailable, or is unavailable before queueing. Queue acceptance is not presented as completed indexing.
+- Concurrent clicks share one browser request; database claims provide cross-instance exclusion. If a wake fails after queueing, another deliberate click retries the existing queued request immediately without a timer or autonomous drain.
+- A deliberate click may retry an already-running receipt: an active attempt continues without duplication, while a stale attempt can be reclaimed through the same strict receiver. Leaving and reopening the dashboard, or cancelling one of several status observers, must not lose another active observer or falsely advance the wallet data revision.
+- Current Dev/Preview work is Celo Sepolia `11142220` only. Missing/mismatched city, chain, scope, RPC, profile, authentication or Production mode stops strict execution before claim.
+- A conflicting browser cookie cannot change the verified user principal used to enqueue a refresh. Invalid receiver environment/deadline/body and unavailable authentication or database dependencies fail without claiming work or crashing the receiver.
+- When a child is terminated or fails, only its exact run ownership can be released. The wallet may retry deliberately after recovery; a concurrent/new owner is never cleared by the older attempt.
+- Dev/Preview voucher portfolio refreshes are available only when the configured city and Celo Sepolia `11142220` agree end to end. Transaction history remains explicitly unavailable outside Production because its legacy ledger cannot distinguish chains; the wallet must show that limitation instead of an empty or successful refresh state.
+
 ## Overview
 
 Genero is a multi-city, modular platform enabling the creation and operation of local digital currencies—"CityCoins"—that reinforce community wealth and sustainable economies. The first implementation is Toronto Coin (T-Coin).

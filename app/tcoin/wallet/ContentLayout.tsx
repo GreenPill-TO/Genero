@@ -3,7 +3,6 @@
 
 import React from "react";
 import { useAuth } from "@shared/api/hooks/useAuth";
-import { useIndexerTrigger } from "@shared/hooks/useIndexerTrigger";
 import { isPublicWalletPath, isWalletPreviewPath } from "@tcoin/wallet/pathname";
 import { cn } from "@shared/utils/classnames";
 import Navbar from "@tcoin/wallet/components/navbar";
@@ -14,7 +13,6 @@ import "react-toastify/dist/ReactToastify.css";
 
 export default function ClientLayout({ children }: { children: React.ReactNode }) {
   const { isLoading, isAuthenticated } = useAuth();
-  useIndexerTrigger({ enabled: !isLoading && isAuthenticated });
   const router = useRouter();
   const pathname = usePathname();
   const isPublic = isPublicWalletPath(pathname);

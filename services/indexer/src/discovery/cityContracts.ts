@@ -2,7 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { getAddress, type Address } from "viem";
 import { getActiveCityContracts } from "@shared/lib/contracts/cityContracts";
 import { getTorontoCoinRuntimeConfig } from "@shared/lib/contracts/torontocoinRuntime";
-import type { CityContractSet, ContractKey } from "../types";
+import type { CityContractSet, ContractKey, StrictIndexerProfile } from "../types";
 
 function maybeAddress(value: unknown): Address | undefined {
   if (typeof value !== "string") {
@@ -48,9 +48,22 @@ export async function resolveCityContractSet(options: {
   supabase: SupabaseClient<any, any, any>;
   citySlug: string;
   chainId: number;
+  strictProfile?: StrictIndexerProfile;
 }): Promise<CityContractSet> {
   const { supabase, citySlug, chainId } = options;
   const normalizedSlug = citySlug.trim().toLowerCase();
+  if (options.strictProfile) {
+    const profile = options.strictProfile;
+    if (profile.citySlug !== normalizedSlug || profile.chainId !== chainId || profile.scopeKey !== `${normalizedSlug}:${chainId}`) {
+      throw new Error("Strict indexer profile does not match the requested city, chain, and scope.");
+    }
+    return {
+      citySlug: normalizedSlug,
+      chainId,
+      cityVersion: profile.cityVersion,
+      contracts: profile.contracts,
+    };
+  }
   const torontoCoinRuntime = getTorontoCoinRuntimeConfig({
     citySlug: normalizedSlug,
     chainId,

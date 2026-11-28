@@ -9,7 +9,7 @@ vi.mock("./index", () => ({
   runIndexerTouch: h.mockRunIndexerTouch,
 }));
 
-import { drainIndexerTouchQueueOnce } from "./touchQueue";
+import { claimStrictIndexerTouchRequest, drainIndexerTouchQueueOnce, executeClaimedStrictIndexerTouchRequest } from "./touchQueue";
 
 describe("drainIndexerTouchQueueOnce", () => {
   beforeEach(() => {
@@ -198,5 +198,72 @@ describe("drainIndexerTouchQueueOnce", () => {
       p_run_status: "error",
       p_error: "Indexer touch worker timed out after 1ms.",
     });
+  });
+});
+
+describe("claimStrictIndexerTouchRequest", () => {
+  it("verifies the RPC chain before the atomic chain-and-scope claim", async () => {
+    const rpc = vi.fn().mockResolvedValue({ data: true, error: null });
+    const schema = vi.fn().mockReturnValue({ rpc });
+    await claimStrictIndexerTouchRequest({
+      supabase: { schema } as never,
+      client: { getChainId: vi.fn().mockResolvedValue(11142220) } as never,
+      profile: {
+        citySlug: "tcoin", chainId: 11142220, scopeKey: "tcoin:11142220", rpcUrl: "https://rpc.example.test",
+        cityVersion: 1, contracts: { TCOIN: "0x0000000000000000000000000000000000000001" }, poolAddresses: [], initialBlock: 0, maxBlocksPerRun: 10,
+      },
+    });
+    expect(rpc).toHaveBeenCalledWith("claim_touch_request_for_chain_v1", { p_scope_key: "tcoin:11142220", p_chain_id: 11142220 });
+  });
+
+  it("makes no claim when the endpoint reports another chain", async () => {
+    const rpc = vi.fn();
+    await expect(claimStrictIndexerTouchRequest({
+      supabase: { schema: () => ({ rpc }) } as never,
+      client: { getChainId: vi.fn().mockResolvedValue(42220) } as never,
+      profile: {
+        citySlug: "tcoin", chainId: 11142220, scopeKey: "tcoin:11142220", rpcUrl: "https://rpc.example.test",
+        cityVersion: 1, contracts: { TCOIN: "0x0000000000000000000000000000000000000001" }, poolAddresses: [], initialBlock: 0, maxBlocksPerRun: 10,
+      },
+    })).rejects.toThrow("not Celo Sepolia");
+    expect(rpc).not.toHaveBeenCalled();
+  });
+});
+
+describe("executeClaimedStrictIndexerTouchRequest", () => {
+  const strictOptions = (rpc: ReturnType<typeof vi.fn>) => ({
+    supabase: { schema: () => ({ rpc }) } as never,
+    client: {} as never,
+    profile: {
+      citySlug: "tcoin", chainId: 11142220 as const, scopeKey: "tcoin:11142220", rpcUrl: "https://rpc.example.test", cityVersion: 1,
+      contracts: { TCOIN: "0x0000000000000000000000000000000000000001" as const }, poolAddresses: [], initialBlock: 0, maxBlocksPerRun: 10,
+    },
+    request: {
+      requestId: 12, scopeKey: "tcoin:11142220", citySlug: "tcoin", chainId: 11142220, source: "test",
+      requestedAt: "now", claimedAt: "now", attemptCount: 1, runAttemptId: "00000000-0000-0000-0000-000000000012",
+    },
+  });
+
+  it("finishes the exact queue attempt when execution fails before strict run start", async () => {
+    const rpc = vi.fn().mockResolvedValue({ data: true, error: null });
+    h.mockRunIndexerTouch.mockRejectedValue(new Error("pre-start RPC failure"));
+    await expect(executeClaimedStrictIndexerTouchRequest(strictOptions(rpc))).rejects.toThrow("pre-start RPC failure");
+    expect(rpc).toHaveBeenCalledWith("finish_owned_touch_request_v1", expect.objectContaining({
+      p_request_id: 12, p_attempt_id: "00000000-0000-0000-0000-000000000012", p_queue_status: "failed", p_run_status: "error",
+    }));
+  });
+
+  it("finishes an exact pre-execution skip without claiming successful work", async () => {
+    const rpc = vi.fn().mockResolvedValue({ data: true, error: null });
+    h.mockRunIndexerTouch.mockResolvedValue({ scopeKey: "tcoin:11142220", started: false, skipped: true, runStatus: "skipped" });
+    await expect(executeClaimedStrictIndexerTouchRequest(strictOptions(rpc))).resolves.toMatchObject({ runStatus: "skipped" });
+    expect(rpc).toHaveBeenCalledWith("finish_owned_touch_request_v1", expect.objectContaining({ p_queue_status: "completed", p_run_status: "skipped" }));
+  });
+
+  it("records and propagates a normal runStatus error instead of reporting completion", async () => {
+    const rpc = vi.fn().mockResolvedValue({ data: true, error: null });
+    h.mockRunIndexerTouch.mockResolvedValue({ scopeKey: "tcoin:11142220", started: true, skipped: false, runStatus: "error", error: "fixture failure" });
+    await expect(executeClaimedStrictIndexerTouchRequest(strictOptions(rpc))).rejects.toThrow("reported failure");
+    expect(rpc).toHaveBeenCalledWith("finish_owned_touch_request_v1", expect.objectContaining({ p_queue_status: "failed", p_run_status: "error" }));
   });
 });

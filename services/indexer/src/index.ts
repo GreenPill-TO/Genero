@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { createPublicClient, getAddress, http, type Address } from "viem";
+import { createPublicClient, getAddress, http, type Address, type PublicClient } from "viem";
 import { listTorontoCoinTrackedPools } from "@shared/lib/contracts/torontocoinPools";
 import { TORONTOCOIN_RUNTIME } from "@shared/lib/contracts/torontocoinRuntime";
 import { deriveBiaRollupsAndRisk, syncBiaMappingValidation } from "./bia";
@@ -23,7 +23,7 @@ import {
   tryStartRun,
   upsertCheckpoint,
 } from "./state/runControl";
-import type { IndexerScopeStatus, IndexerTouchResult, IndexerSource, NormalizedEvent } from "./types";
+import type { IndexerScopeStatus, IndexerTouchResult, IndexerSource, NormalizedEvent, StrictIndexerProfile } from "./types";
 
 function pickBlockRange(options: {
   latestBlock: number;
@@ -119,11 +119,35 @@ async function readActivePoolTracking(options: {
 export async function runIndexerTouch(options: {
   supabase: SupabaseClient<any, any, any>;
   citySlug?: string;
+  strictProfile?: StrictIndexerProfile;
+  client?: PublicClient;
+  runAttemptId?: string;
 }): Promise<IndexerTouchResult> {
-  const config = resolveIndexerConfig();
+  const legacyConfig = options.strictProfile ? null : resolveIndexerConfig();
+  const config = options.strictProfile
+    ? {
+        citySlug: options.strictProfile.citySlug,
+        chainId: options.strictProfile.chainId,
+        rpcUrl: options.strictProfile.rpcUrl,
+        initialBlock: options.strictProfile.initialBlock,
+        maxBlocksPerRun: options.strictProfile.maxBlocksPerRun,
+        discoveryPoolLimit: options.strictProfile.poolAddresses.length,
+        cooldownSeconds: 300,
+        trackerPullUrl: undefined,
+      }
+    : legacyConfig!;
   const citySlug = normaliseCitySlug(options.citySlug ?? config.citySlug);
   const chainId = config.chainId;
   const scopeKey = buildScopeKey(citySlug, chainId);
+
+  if (options.strictProfile && options.strictProfile.scopeKey !== scopeKey) {
+    throw new Error("Strict indexer execution scope does not match its configured profile.");
+  }
+
+  const client = options.client ?? createPublicClient({ transport: http(config.rpcUrl) });
+  if (options.strictProfile && (await client.getChainId()) !== options.strictProfile.chainId) {
+    throw new Error("Strict indexer RPC chain does not match Celo Sepolia 11142220.");
+  }
 
   const startResult = await tryStartRun({
     supabase: options.supabase,
@@ -131,6 +155,7 @@ export async function runIndexerTouch(options: {
     citySlug,
     chainId,
     cooldownSeconds: config.cooldownSeconds,
+    runAttemptId: options.runAttemptId,
   });
 
   if (!startResult.started) {
@@ -144,15 +169,12 @@ export async function runIndexerTouch(options: {
     };
   }
 
-  const client = createPublicClient({
-    transport: http(config.rpcUrl),
-  });
-
   try {
     const cityContracts = await resolveCityContractSet({
       supabase: options.supabase,
       citySlug,
       chainId,
+      strictProfile: options.strictProfile,
     });
 
     await ingestCityExchangeRate({
@@ -167,6 +189,7 @@ export async function runIndexerTouch(options: {
       client,
       cityContracts,
       poolLimit: config.discoveryPoolLimit,
+      strictPoolAddresses: options.strictProfile?.poolAddresses,
     });
 
     const biaMappingHealth = await syncBiaMappingValidation({
@@ -224,11 +247,12 @@ export async function runIndexerTouch(options: {
         activePools: discovery.activePools,
       });
 
-      await completeRun({
+      if (!options.runAttemptId) await completeRun({
         supabase: options.supabase,
         scopeKey,
         status: "success",
         cooldownSeconds: config.cooldownSeconds,
+        runAttemptId: options.runAttemptId,
       });
 
       return {
@@ -326,11 +350,12 @@ export async function runIndexerTouch(options: {
       lastTxHash: persistResult.lastTxHash,
     });
 
-    await completeRun({
+    if (!options.runAttemptId) await completeRun({
       supabase: options.supabase,
       scopeKey,
       status: "success",
       cooldownSeconds: config.cooldownSeconds,
+      runAttemptId: options.runAttemptId,
     });
 
     return {
@@ -363,12 +388,13 @@ export async function runIndexerTouch(options: {
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unknown indexer error";
 
-    await completeRun({
+    if (!options.runAttemptId) await completeRun({
       supabase: options.supabase,
       scopeKey,
       status: "error",
       errorMessage: message,
       cooldownSeconds: config.cooldownSeconds,
+      runAttemptId: options.runAttemptId,
     });
 
     return {

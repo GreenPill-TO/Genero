@@ -8,6 +8,7 @@ const useUserSettingsMock = vi.hoisted(() => vi.fn());
 const pushMock = vi.hoisted(() => vi.fn());
 const contactsTabPropsMock = vi.hoisted(() => vi.fn());
 const sendTabPropsMock = vi.hoisted(() => vi.fn());
+const triggerIndexerMock = vi.hoisted(() => vi.fn());
 const searchParamsMock = vi.hoisted(
   () =>
     ({
@@ -21,6 +22,10 @@ vi.mock("@shared/api/hooks/useAuth", () => ({
 
 vi.mock("@shared/hooks/useUserSettings", () => ({
   useUserSettings: () => useUserSettingsMock(),
+}));
+
+vi.mock("@shared/hooks/useIndexerTrigger", () => ({
+  useIndexerTrigger: () => ({ triggerNow: triggerIndexerMock }),
 }));
 
 vi.mock("next/dynamic", () => ({
@@ -134,6 +139,8 @@ describe("DashboardPage", () => {
     pushMock.mockReset();
     contactsTabPropsMock.mockReset();
     sendTabPropsMock.mockReset();
+    triggerIndexerMock.mockReset();
+    triggerIndexerMock.mockResolvedValue({ scopeKey: "tcoin:11142220", queued: true, skipped: false, dispatchStatus: "accepted" });
     searchParamsMock.get = vi.fn(() => null);
   });
 
@@ -143,6 +150,15 @@ describe("DashboardPage", () => {
     fireEvent.click(screen.getByText("open-history"));
 
     expect(pushMock).toHaveBeenCalledWith("/dashboard?tab=history");
+    expect(triggerIndexerMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("refreshes only after clicking the real dashboard control and reports dispatch truthfully", async () => {
+    render(<DashboardPage />);
+    expect(triggerIndexerMock).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Refresh wallet data" }));
+    await waitFor(() => expect(triggerIndexerMock).toHaveBeenCalledTimes(1));
+    expect(screen.getByRole("status").textContent).toContain("accepted");
   });
 
   it("shows the signed-out preview instead of wallet tabs when unauthenticated", () => {

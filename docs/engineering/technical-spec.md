@@ -1,5 +1,18 @@
 # Technical Specification: Genero
 
+## Lazy Celo Sepolia indexer wake (issue #102)
+
+- Dev/Preview wallet indexing is action-only. Authenticated **Open my wallet**, the dashboard **Refresh wallet data** control, and a deliberate History selection may enqueue and wake work. Mount, elapsed time, focus, visibility, passive auth events, preload, URL synchronisation and ordinary reads do not.
+- Browser requests coalesce while in flight. `POST /api/indexer/touch` requires a verified user bearer even in development, queues through the authenticated RPC, then forwards that bearer only to one fixed credential-free wake URL. Dispatch defaults off and reports queued, dispatched or unavailable without claiming completion.
+- A deliberate retry also wakes an existing `running` receipt so the strict receiver can either leave a live attempt untouched or reclaim a stale attempt atomically. Exact-job status observations share work without sharing caller cancellation: aborting one subscriber does not abort another, while the final subscriber aborts the underlying read and a replacement observation cannot be removed by the older request's cleanup.
+- Enqueue uses a fresh publishable-key Supabase client whose Authorization header is pinned to that verified bearer; request cookies cannot substitute a different or anonymous RPC principal.
+- The external receiver independently verifies the user against its configured Supabase project. It refuses Production, requires an explicit city/`11142220`/scope/RPC/contracts/bounded-pool profile, verifies the RPC chain before the service-only atomic chain-and-scope claim, and runs one child per accepted wake. Strict execution bypasses global registry bootstrap, Sarafu enumeration, TorontoCoin mainnet defaults/components and tracker pulls.
+- A deadline terminates and reaps the child before the receiver records failure. This prevents later worker-process writes, but cannot roll back a remote SQL request already accepted before exit; database locks and idempotency remain authoritative.
+- Each strict claim receives a UUID run attempt. Strict start, completion, stale reclaim and post-exit timeout recovery mutate `run_control` only while that exact attempt owns it. Deadlines are validated before claim/spawn and capped below the 15-minute stale-reclaim boundary; recovery makes a later deliberate retry eligible without overwriting another owner.
+- The receiver independently admits only explicit `local`, `development` or `staging` environments. Malformed JSON, verifier/database failures and worker failures are converted to bounded responses so the Node listener remains available, and an indexer `runStatus=error` is a failed child/result rather than completion.
+- Legacy Production configuration remains a separate explicit path. Non-Production legacy CLI use fails closed and no recurring Dev/Preview scheduler is part of this design.
+- Completion-driven Dev/Preview reads remain chain-safe: voucher portfolio reads must carry the configured city and Celo Sepolia `11142220` through the hook, Next proxy and Edge query. The legacy transaction-history ledger is not chain-scoped, so non-Production history fails closed rather than returning an empty or apparently refreshed result; Production retains its explicit `42220` compatibility path.
+
 ## Stack
 
 - **Framework**: Next.js 14.2.x (App Router, ISR ready)

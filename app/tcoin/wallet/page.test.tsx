@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 const openModal = vi.fn();
 const closeModal = vi.fn();
 const pushMock = vi.fn();
+const triggerIndexerTouchMock = vi.hoisted(() => vi.fn());
 
 const useAuthMock = vi.hoisted(() =>
   vi.fn(() => ({
@@ -16,6 +17,7 @@ const useAuthMock = vi.hoisted(() =>
 vi.mock("@shared/api/hooks/useAuth", () => ({
   useAuth: () => useAuthMock(),
 }));
+vi.mock("@shared/lib/indexer/trigger", () => ({ triggerIndexerTouch: triggerIndexerTouchMock }));
 
 vi.mock("@shared/contexts/ModalContext", () => ({
   useModal: () => ({ openModal, closeModal }),
@@ -53,6 +55,17 @@ describe("HomePage", () => {
     openModal.mockReset();
     closeModal.mockReset();
     pushMock.mockReset();
+    triggerIndexerTouchMock.mockReset();
+    useAuthMock.mockReturnValue({ isAuthenticated: false });
+  });
+
+  it("wakes indexing only after an authenticated Open my wallet click", () => {
+    useAuthMock.mockReturnValue({ isAuthenticated: true });
+    triggerIndexerTouchMock.mockResolvedValue({});
+    render(<HomePage />);
+    fireEvent.click(screen.getAllByRole("link", { name: "<open my wallet>" }).at(-1)!);
+    expect(triggerIndexerTouchMock).toHaveBeenCalledTimes(1);
+    expect(pushMock).toHaveBeenCalledWith("/dashboard");
   });
 
   it("renders the mobile summary stack in the body for unauthenticated users", () => {

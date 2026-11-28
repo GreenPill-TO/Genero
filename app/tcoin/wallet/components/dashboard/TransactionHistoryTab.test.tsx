@@ -18,6 +18,7 @@ vi.mock("@shared/lib/edge/walletOperationsClient", () => ({
 describe("TransactionHistoryTab", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    process.env.NEXT_PUBLIC_APP_ENVIRONMENT = "production";
     useAuthMock.mockReturnValue({
       userData: {
         cubidData: {
@@ -25,6 +26,13 @@ describe("TransactionHistoryTab", () => {
         },
       },
     });
+  });
+
+  it("fails closed outside Production instead of showing an unscoped legacy history", async () => {
+    process.env.NEXT_PUBLIC_APP_ENVIRONMENT = "staging";
+    render(<TransactionHistoryTab onBackToDashboard={() => {}} dataRevision={1} />);
+    expect(await screen.findByText(/unavailable until the wallet ledger is chain-scoped/i)).toBeTruthy();
+    expect(getWalletTransactionHistoryMock).not.toHaveBeenCalled();
   });
 
   it("renders transaction rows from the canonical transactions response shape", async () => {

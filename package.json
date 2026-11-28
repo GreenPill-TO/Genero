@@ -1,6 +1,6 @@
 {
   "name": "genero",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "private": true,
   "scripts": {
     "dev": "next dev",
@@ -24,6 +24,7 @@
     "ops:wallet:preflight:supabase-remote": "tsx scripts/wallet-release-preflight.ts --profile=supabase-remote",
     "ops:wallet:preflight:deployment": "tsx scripts/wallet-release-preflight.ts --profile=deployment",
     "ops:indexer:drain-touch-queue": "tsx scripts/indexer-touch-worker.ts",
+    "ops:indexer:wake-receiver": "tsx scripts/indexer-wake-receiver.ts",
     "ops:indexer:drain-touch-queue:supabase-local": "tsx scripts/run-with-env-profile.ts .env.local-supabase-local -- pnpm ops:indexer:drain-touch-queue",
     "ops:indexer:drain-touch-queue:supabase-remote": "tsx scripts/run-with-env-profile.ts .env.local-supabase-remote -- pnpm ops:indexer:drain-touch-queue",
     "ops:torontocoin": "tsx scripts/torontocoin-ops-check.ts",

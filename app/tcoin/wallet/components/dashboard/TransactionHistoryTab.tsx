@@ -38,8 +38,10 @@ const formatWallet = (wallet: string | null) => {
 
 export function TransactionHistoryTab({
   onBackToDashboard,
+  dataRevision = 0,
 }: {
   onBackToDashboard: () => void;
+  dataRevision?: number;
 }) {
   const { userData } = useAuth();
   const [rows, setRows] = useState<DisplayRow[]>([]);
@@ -72,7 +74,11 @@ export function TransactionHistoryTab({
       setErrorMessage(null);
 
       try {
-        const response = await getWalletTransactionHistory({ citySlug: "tcoin" });
+        const environment = (process.env.NEXT_PUBLIC_APP_ENVIRONMENT ?? "").trim().toLowerCase();
+        if (environment !== "production") {
+          throw new Error("Celo Sepolia transaction history is unavailable until the wallet ledger is chain-scoped.");
+        }
+        const response = await getWalletTransactionHistory({ citySlug: "tcoin", chainId: 42220 });
         const sourceRows = Array.isArray(response.transactions) ? response.transactions : [];
 
         if (sourceRows.length === 0) {
@@ -158,7 +164,7 @@ export function TransactionHistoryTab({
     return () => {
       isMounted = false;
     };
-  }, [userId]);
+  }, [userId, dataRevision]);
 
   return (
     <div className="space-y-5">
