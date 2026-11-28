@@ -3,15 +3,17 @@
 import { useCallback, useEffect, useState } from "react";
 import type { VoucherPortfolio } from "@shared/lib/vouchers/types";
 
-export function useVoucherPortfolio(options?: { citySlug?: string; enabled?: boolean }) {
+export function useVoucherPortfolio(options?: { citySlug?: string; enabled?: boolean; dataRevision?: number }) {
   const citySlug = options?.citySlug ?? "tcoin";
   const enabled = options?.enabled ?? true;
+  const dataRevision = options?.dataRevision ?? 0;
 
   const [portfolio, setPortfolio] = useState<VoucherPortfolio | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
+    void dataRevision;
     if (!enabled) {
       return;
     }
@@ -37,7 +39,7 @@ export function useVoucherPortfolio(options?: { citySlug?: string; enabled?: boo
     } finally {
       setLoading(false);
     }
-  }, [citySlug, enabled]);
+  }, [citySlug, dataRevision, enabled]);
 
   useEffect(() => {
     void refresh();

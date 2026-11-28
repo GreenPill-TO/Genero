@@ -49,12 +49,36 @@ import { useTokenBalance } from "./useTokenBalance";
 
 describe("useTokenBalance", () => {
   beforeEach(() => {
+    process.env.NEXT_PUBLIC_APP_ENVIRONMENT = "production";
     getActiveCityContractsMock.mockReset();
     getRpcUrlForChainIdMock.mockReset();
     getTorontoCoinRuntimeConfigMock.mockReset();
     createPublicClientMock.mockClear();
     httpMock.mockClear();
     readContractMock.mockReset();
+  });
+
+  it("fails closed without an explicit Celo Sepolia read profile outside Production", async () => {
+    process.env.NEXT_PUBLIC_APP_ENVIRONMENT = "staging";
+    delete process.env.NEXT_PUBLIC_TCOIN_READ_CHAIN_ID;
+    delete process.env.NEXT_PUBLIC_TCOIN_READ_RPC_URL;
+    delete process.env.NEXT_PUBLIC_TCOIN_READ_TOKEN_ADDRESS;
+    const { result } = renderHook(() => useTokenBalance("0x00000000000000000000000000000000000000aa"));
+    await waitFor(() => expect(result.current.error).toBe("Celo Sepolia balance read is not configured."));
+    expect(createPublicClientMock).not.toHaveBeenCalled();
+    expect(getTorontoCoinRuntimeConfigMock).not.toHaveBeenCalled();
+  });
+
+  it("reads only the explicit Celo Sepolia profile outside Production", async () => {
+    Object.assign(process.env, {
+      NEXT_PUBLIC_APP_ENVIRONMENT: "staging", NEXT_PUBLIC_TCOIN_READ_CHAIN_ID: "11142220",
+      NEXT_PUBLIC_TCOIN_READ_RPC_URL: "https://sepolia.example.test", NEXT_PUBLIC_TCOIN_READ_TOKEN_ADDRESS: "0x2222222222222222222222222222222222222222",
+    });
+    readContractMock.mockImplementation(async ({ functionName }: { functionName: string }) => functionName === "balanceOf" ? 1000000n : 6);
+    const { result } = renderHook(() => useTokenBalance("0x00000000000000000000000000000000000000aa"));
+    await waitFor(() => expect(result.current.balance).toBe("1"));
+    expect(httpMock).toHaveBeenCalledWith("https://sepolia.example.test/");
+    expect(getTorontoCoinRuntimeConfigMock).not.toHaveBeenCalled();
   });
 
   it("reads cplTCOIN balance from the TorontoCoin runtime bridge", async () => {

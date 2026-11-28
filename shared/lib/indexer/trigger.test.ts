@@ -3,12 +3,33 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({ getSession: vi.fn() }));
 vi.mock("@shared/lib/supabase/client", () => ({ createClient: () => ({ auth: { getSession: h.getSession } }) }));
-import { triggerIndexerTouch } from "./trigger";
+import { observeIndexerTouchRequest, triggerIndexerTouch } from "./trigger";
 
 describe("triggerIndexerTouch", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     h.getSession.mockResolvedValue({ data: { session: { access_token: "access-token" } }, error: null });
+  });
+
+  it("shares an exact observation and stops after its terminal receipt", async () => {
+    const fetchMock = vi.spyOn(window, "fetch").mockResolvedValue(Response.json({
+      requestId: 12, scopeKey: "tcoin:11142220", chainId: 11142220,
+      status: "completed", runStatus: "success", completedAt: "now",
+    }));
+    const options = { requestId: 12, scopeKey: "tcoin:11142220", intervalMs: 1 };
+    const [first, duplicate] = await Promise.all([observeIndexerTouchRequest(options), observeIndexerTouchRequest(options)]);
+    expect(first.runStatus).toBe("success");
+    expect(duplicate).toEqual(first);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects a status receipt from a different request instead of refreshing data", async () => {
+    vi.spyOn(window, "fetch").mockResolvedValue(Response.json({
+      requestId: 99, scopeKey: "tcoin:11142220", chainId: 11142220,
+      status: "completed", runStatus: "success", completedAt: "now",
+    }));
+    await expect(observeIndexerTouchRequest({ requestId: 12, scopeKey: "tcoin:11142220" }))
+      .rejects.toThrow("did not match its receipt");
   });
 
   it("coalesces concurrent deliberate clicks and permits a later explicit retry", async () => {
@@ -17,10 +38,10 @@ describe("triggerIndexerTouch", () => {
     const first = triggerIndexerTouch({ citySlug: "tcoin" });
     const duplicate = triggerIndexerTouch({ citySlug: "tcoin" });
     await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
-    release(new Response(JSON.stringify({ scopeKey: "tcoin:11142220", queued: true, skipped: false, dispatchStatus: "dispatched" }), { status: 202 }));
+    release(new Response(JSON.stringify({ scopeKey: "tcoin:11142220", queued: true, skipped: false, dispatchStatus: "accepted" }), { status: 202 }));
     await expect(Promise.all([first, duplicate])).resolves.toHaveLength(2);
 
-    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ scopeKey: "tcoin:11142220", queued: false, skipped: true, reason: "already_queued", dispatchStatus: "dispatched" }), { status: 200 }));
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ scopeKey: "tcoin:11142220", queued: false, skipped: true, reason: "already_queued", dispatchStatus: "accepted" }), { status: 200 }));
     await triggerIndexerTouch({ citySlug: "tcoin" });
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(fetchMock.mock.calls[0]?.[1]?.headers).toMatchObject({ Authorization: "Bearer access-token" });

@@ -140,7 +140,7 @@ describe("DashboardPage", () => {
     contactsTabPropsMock.mockReset();
     sendTabPropsMock.mockReset();
     triggerIndexerMock.mockReset();
-    triggerIndexerMock.mockResolvedValue({ scopeKey: "tcoin:11142220", queued: true, skipped: false, dispatchStatus: "dispatched" });
+    triggerIndexerMock.mockResolvedValue({ scopeKey: "tcoin:11142220", queued: true, skipped: false, dispatchStatus: "accepted" });
     searchParamsMock.get = vi.fn(() => null);
   });
 
@@ -158,7 +158,7 @@ describe("DashboardPage", () => {
     expect(triggerIndexerMock).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Refresh wallet data" }));
     await waitFor(() => expect(triggerIndexerMock).toHaveBeenCalledTimes(1));
-    expect(screen.getByRole("status").textContent).toContain("dispatched");
+    expect(screen.getByRole("status").textContent).toContain("accepted");
   });
 
   it("shows the signed-out preview instead of wallet tabs when unauthenticated", () => {

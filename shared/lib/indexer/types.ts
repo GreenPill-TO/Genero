@@ -34,7 +34,7 @@ export type IndexerTouchResponse = {
   nextEligibleAt?: string;
   runStatus?: IndexerRunStatus;
   error?: string;
-  dispatchStatus?: "dispatched" | "unavailable" | "not_requested";
+  dispatchStatus?: "accepted" | "unavailable" | "not_requested";
   ingestion?: {
     source: "tracker" | "rpc";
     fromBlock: number;
@@ -56,6 +56,15 @@ export type IndexerTouchResponse = {
     riskSignals: number;
   };
   voucher?: VoucherSummary;
+};
+
+export type IndexerTouchRequestStatus = {
+  requestId: number;
+  scopeKey: string;
+  chainId: 11142220;
+  status: "queued" | "running" | "completed" | "failed";
+  runStatus: "success" | "error" | "skipped" | null;
+  completedAt: string | null;
 };
 
 export type IndexerScopeStatus = {

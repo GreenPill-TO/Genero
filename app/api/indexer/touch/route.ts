@@ -121,7 +121,7 @@ export async function POST(req: Request) {
     return NextResponse.json(
       {
         ...payload,
-        started: dispatch.dispatchStatus === "dispatched",
+        started: dispatch.dispatchStatus === "accepted",
         dispatchStatus: dispatch.dispatchStatus,
         reason: dispatch.reason ?? payload.reason,
       },

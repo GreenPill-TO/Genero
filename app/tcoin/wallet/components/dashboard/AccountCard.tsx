@@ -10,6 +10,7 @@ export function AccountCard({
   voucherEquivalent,
   voucherCount,
   senderWallet,
+  dataRevision = 0,
   onOpenTransactionHistory,
 }: {
   balance: number;
@@ -17,9 +18,10 @@ export function AccountCard({
   voucherEquivalent?: number;
   voucherCount?: number;
   senderWallet: string;
+  dataRevision?: number;
   onOpenTransactionHistory: () => void;
 }) {
-  const { ...rest } = useTokenBalance(senderWallet);
+  const { ...rest } = useTokenBalance(senderWallet, { dataRevision });
   const { exchangeRate, fallbackMessage } = useControlVariables();
 
   const convertToCad = (tcoin: number | string) => {
@@ -47,8 +49,9 @@ export function AccountCard({
           <div className="space-y-2">
             <h2 className="text-2xl font-semibold tracking-[-0.04em]">Available balance</h2>
             <p className="text-4xl font-semibold tracking-[-0.06em] sm:text-5xl">
-              {formatNumber(rest.balance.toString(), false)}
+              {rest.error ? "Unavailable" : formatNumber(rest.balance.toString(), false)}
             </p>
+            {rest.error ? <p className="text-sm text-amber-700 dark:text-amber-300">Celo Sepolia balance is not configured.</p> : null}
             <p className="text-lg text-muted-foreground">
               {formatNumber(convertToCad(rest.balance), true)} CAD
             </p>

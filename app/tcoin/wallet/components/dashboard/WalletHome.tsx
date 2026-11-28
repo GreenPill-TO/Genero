@@ -30,9 +30,11 @@ type RecentInteraction = {
 export function WalletHome({
   tokenLabel = "Tcoin",
   onOpenTransactionHistory,
+  dataRevision = 0,
 }: {
   tokenLabel?: string;
   onOpenTransactionHistory?: () => void;
+  dataRevision?: number;
 }) {
   const { openModal, closeModal } = useModal();
   const { userData } = useAuth();
@@ -63,9 +65,9 @@ export function WalletHome({
     enabled: Boolean(user_id),
   });
 
-  const { balance: rawBalance } = useTokenBalance(senderWallet);
+  const { balance: rawBalance } = useTokenBalance(senderWallet, { dataRevision });
   const userBalance = parseFloat(rawBalance) || 0;
-  const { portfolio } = useVoucherPortfolio({ enabled: Boolean(senderWallet) });
+  const { portfolio } = useVoucherPortfolio({ enabled: Boolean(senderWallet), dataRevision });
   const [myPoolMerchants, setMyPoolMerchants] = useState<VoucherMerchantLiquidity[]>([]);
 
   useEffect(() => {
@@ -211,6 +213,7 @@ export function WalletHome({
           voucherEquivalent={portfolio ? Number.parseFloat(portfolio.voucherEquivalent) : undefined}
           voucherCount={portfolio?.voucherBalances?.length ?? 0}
           senderWallet={senderWallet ?? ""}
+          dataRevision={dataRevision}
           onOpenTransactionHistory={() => onOpenTransactionHistory?.()}
         />
         <div className="min-[1850px]:col-span-2">

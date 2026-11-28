@@ -7,6 +7,7 @@ import type { StrictIndexerProfile } from "@services/indexer/src/types";
 const h = vi.hoisted(() => ({
   auth: vi.fn(), settings: vi.fn(), push: vi.fn(), getSession: vi.fn(), getUser: vi.fn(),
   enqueue: vi.fn(), claim: vi.fn(), complete: vi.fn(), worker: vi.fn(), externalAttempts: 0,
+  status: vi.fn(),
 }));
 vi.mock("@shared/api/hooks/useAuth", () => ({ useAuth: () => h.auth() }));
 vi.mock("@shared/hooks/useUserSettings", () => ({ useUserSettings: () => h.settings() }));
@@ -21,7 +22,7 @@ vi.mock("@tcoin/wallet/components/landing-header", () => ({ LandingHeader: () =>
 vi.mock("@tcoin/wallet/components/footer", () => ({ Footer: () => null }));
 vi.mock("@tcoin/wallet/components/modals/SignInModal", () => ({ default: () => null }));
 vi.mock("@tcoin/wallet/components/DashboardFooter", () => ({ DashboardFooter: () => null }));
-vi.mock("@tcoin/wallet/components/dashboard/WalletHome", () => ({ WalletHome: ({ onOpenTransactionHistory }: { onOpenTransactionHistory: () => void }) => <button onClick={onOpenTransactionHistory}>Open actual history</button> }));
+vi.mock("@tcoin/wallet/components/dashboard/WalletHome", () => ({ WalletHome: ({ onOpenTransactionHistory, dataRevision }: { onOpenTransactionHistory: () => void; dataRevision: number }) => <><button onClick={onOpenTransactionHistory}>Open actual history</button><span data-testid="wallet-data-revision">balance revision {dataRevision}</span></> }));
 vi.mock("@tcoin/wallet/components/dashboard/SimpleWalletHome", () => ({ SimpleWalletHome: () => <div>simple home</div> }));
 vi.mock("@tcoin/wallet/components/dashboard/ContactsTab", () => ({ ContactsTab: () => null }));
 vi.mock("@tcoin/wallet/components/dashboard/SendTab", () => ({ SendTab: () => null }));
@@ -57,6 +58,9 @@ function installFetch(options?: { firstWakeUnavailable?: boolean }) {
         profile, runClaimedWorker: h.worker, appEnvironment: "staging", workerTimeoutMs: 240_000,
       });
     }
+    if (url.startsWith("/api/indexer/status?requestId=")) {
+      return Response.json(await h.status(), { status: 200 });
+    }
     throw new Error(`Unexpected fetch target: ${url}`);
   }));
 }
@@ -69,9 +73,11 @@ describe("actual wallet UI lazy indexer chain", () => {
     h.getSession.mockResolvedValue({ data: { session: { access_token: "user-bearer" } }, error: null });
     h.getUser.mockResolvedValue({ data: { user: { id: "user" } }, error: null });
     h.enqueue.mockReset(); h.claim.mockReset(); h.complete.mockReset(); h.worker.mockReset(); h.push.mockReset();
+    h.status.mockReset();
+    h.status.mockResolvedValue({ requestId: 88, scopeKey: profile.scopeKey, chainId: 11142220, status: "completed", runStatus: "success", completedAt: "2026-11-28T00:00:00Z" });
     h.externalAttempts = 0;
   });
-  afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); });
+  afterEach(() => { cleanup(); window.sessionStorage.clear(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
   it("stays idle beyond old cooldowns through focus, visibility and passive auth changes", () => {
     vi.useFakeTimers(); installFetch();
@@ -94,6 +100,9 @@ describe("actual wallet UI lazy indexer chain", () => {
     let release!: () => void;
     h.worker.mockImplementation(() => new Promise<void>((resolve) => { release = resolve; }));
     h.enqueue.mockResolvedValue({ data: { scopeKey: profile.scopeKey, queued: true, skipped: false, requestId: 88 }, error: null });
+    h.status
+      .mockResolvedValueOnce({ requestId: 88, scopeKey: profile.scopeKey, chainId: 11142220, status: "running", runStatus: null, completedAt: null })
+      .mockResolvedValue({ requestId: 88, scopeKey: profile.scopeKey, chainId: 11142220, status: "completed", runStatus: "success", completedAt: "2026-11-28T00:00:00Z" });
     h.claim.mockResolvedValue(claimed); installFetch();
     render(<DashboardPage />);
     fireEvent.click(screen.getByRole("button", { name: "Refresh wallet data" }));
@@ -101,7 +110,8 @@ describe("actual wallet UI lazy indexer chain", () => {
     await waitFor(() => expect(h.worker).toHaveBeenCalledTimes(1));
     expect(h.enqueue).toHaveBeenCalledTimes(1);
     release();
-    await waitFor(() => expect(screen.getByRole("status").textContent).toContain("dispatched"));
+    await waitFor(() => expect(screen.getByRole("status").textContent).toContain("refreshed"));
+    expect(screen.getByTestId("wallet-data-revision").textContent).toContain("revision 1");
   });
 
   it("runs the same real chain from the authenticated Open my wallet entry action", async () => {
@@ -123,7 +133,7 @@ describe("actual wallet UI lazy indexer chain", () => {
     fireEvent.click(screen.getByRole("button", { name: "Refresh wallet data" }));
     await waitFor(() => expect(screen.getByRole("status").textContent).toContain("queued"));
     fireEvent.click(screen.getByRole("button", { name: "Refresh wallet data" }));
-    await waitFor(() => expect(screen.getByRole("status").textContent).toContain("dispatched"));
+    await waitFor(() => expect(screen.getByRole("status").textContent).toContain("refreshed"));
     expect(h.enqueue).toHaveBeenCalledTimes(2);
     expect(h.worker).toHaveBeenCalledTimes(1);
   });

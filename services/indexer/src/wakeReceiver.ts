@@ -1,7 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { PublicClient } from "viem";
-import { claimStrictIndexerTouchRequest, completeIndexerTouchRequest, type ClaimedIndexerTouchRequest } from "./touchQueue";
-import { recoverOwnedRun } from "./state/runControl";
+import { claimStrictIndexerTouchRequest, finishOwnedIndexerTouchRequest, type ClaimedIndexerTouchRequest } from "./touchQueue";
 import type { StrictIndexerProfile } from "./types";
 import { validateWorkerTimeoutMs } from "./workerSupervisor";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -15,6 +14,17 @@ export type WakeReceiverDependencies = {
   appEnvironment: string;
   workerTimeoutMs: number;
 };
+
+const retainedWakeRuns = new Set<Promise<void>>();
+
+function retainWakeRun(run: Promise<void>) {
+  retainedWakeRuns.add(run);
+  void run.finally(() => retainedWakeRuns.delete(run));
+}
+
+export async function waitForRetainedWakeRunsForTests() {
+  await Promise.allSettled(Array.from(retainedWakeRuns));
+}
 
 function bearerFromRequest(request: Request) {
   const value = request.headers.get("authorization")?.trim() ?? "";
@@ -43,33 +53,33 @@ export async function handleIndexerWake(request: Request, dependencies: WakeRece
       return Response.json({ error: "Invalid request." }, { status: 400 });
     }
     const value = body as Record<string, unknown>;
-    if (value.scopeKey !== dependencies.profile.scopeKey || Number(value.chainId) !== dependencies.profile.chainId) {
+    const requestedId = Number(value.requestId);
+    if (value.scopeKey !== dependencies.profile.scopeKey || Number(value.chainId) !== dependencies.profile.chainId || !Number.isInteger(requestedId) || requestedId <= 0) {
       return Response.json({ error: "Wake scope is unavailable." }, { status: 409 });
     }
 
     const claimed = await claimStrictIndexerTouchRequest({
       supabase: dependencies.supabase, client: dependencies.client, profile: dependencies.profile,
     });
-    if (!claimed) return Response.json({ status: "idle" }, { status: 200 });
-    try {
-      await dependencies.runClaimedWorker(claimed, dependencies.profile);
-      return Response.json({ status: "completed", requestId: claimed.requestId }, { status: 200 });
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "Strict worker failed.";
-      if (claimed.runAttemptId) {
+    if (!claimed) return Response.json({
+      status: "running", requestId: requestedId,
+      scopeKey: dependencies.profile.scopeKey, chainId: dependencies.profile.chainId,
+    }, { status: 202 });
+    const backgroundRun = Promise.resolve()
+      .then(() => dependencies.runClaimedWorker(claimed, dependencies.profile))
+      .catch(async (error) => {
+        const message = error instanceof Error ? error.message : "Strict worker failed.";
         try {
-          await recoverOwnedRun({ supabase: dependencies.supabase, scopeKey: claimed.scopeKey, runAttemptId: claimed.runAttemptId, errorMessage: message });
+          await finishOwnedIndexerTouchRequest({ supabase: dependencies.supabase, request: claimed, status: "failed", runStatus: "error", error: message });
         } catch {
-          // Safe response containment; exact owned recovery remains visible in queue health.
+          // The child may already have recorded its own exact terminal state.
         }
-      }
-      try {
-        await completeIndexerTouchRequest({ supabase: dependencies.supabase, requestId: claimed.requestId, status: "failed", runStatus: "error", error: message });
-      } catch {
-        // The child may already have recorded its own terminal failure.
-      }
-      return Response.json({ status: "unavailable", requestId: claimed.requestId }, { status: 503 });
-    }
+      });
+    retainWakeRun(backgroundRun);
+    return Response.json({
+      status: "accepted", requestId: claimed.requestId,
+      scopeKey: claimed.scopeKey, chainId: claimed.chainId,
+    }, { status: 202 });
   } catch {
     return Response.json({ error: "Wake request unavailable." }, { status: 503 });
   }

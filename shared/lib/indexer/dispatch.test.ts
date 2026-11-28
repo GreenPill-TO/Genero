@@ -24,8 +24,8 @@ describe("indexer wake dispatch", () => {
   });
 
   it("forwards the caller bearer only to the configured target and refuses redirects", async () => {
-    const fetchImpl = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
-    await expect(dispatchIndexerWake({ bearer: "caller-jwt", scopeKey: "tcoin:11142220", fetchImpl, env: baseEnv })).resolves.toMatchObject({ dispatchStatus: "dispatched" });
+    const fetchImpl = vi.fn().mockResolvedValue(Response.json({ status: "accepted", requestId: 12, scopeKey: "tcoin:11142220", chainId: 11142220 }, { status: 202 }));
+    await expect(dispatchIndexerWake({ bearer: "caller-jwt", scopeKey: "tcoin:11142220", requestId: 12, fetchImpl, env: baseEnv })).resolves.toMatchObject({ dispatchStatus: "accepted" });
     expect(fetchImpl).toHaveBeenCalledWith("https://worker.example.test/wake", expect.objectContaining({ redirect: "error", headers: expect.objectContaining({ Authorization: "Bearer caller-jwt" }) }));
   });
 });

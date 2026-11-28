@@ -203,7 +203,7 @@ describe("drainIndexerTouchQueueOnce", () => {
 
 describe("claimStrictIndexerTouchRequest", () => {
   it("verifies the RPC chain before the atomic chain-and-scope claim", async () => {
-    const rpc = vi.fn().mockResolvedValue({ data: null, error: null });
+    const rpc = vi.fn().mockResolvedValue({ data: true, error: null });
     const schema = vi.fn().mockReturnValue({ rpc });
     await claimStrictIndexerTouchRequest({
       supabase: { schema } as never,
@@ -232,7 +232,7 @@ describe("claimStrictIndexerTouchRequest", () => {
 
 describe("executeClaimedStrictIndexerTouchRequest", () => {
   it("records and propagates a normal runStatus error instead of reporting completion", async () => {
-    const rpc = vi.fn().mockResolvedValue({ data: null, error: null });
+    const rpc = vi.fn().mockResolvedValue({ data: true, error: null });
     h.mockRunIndexerTouch.mockResolvedValue({ scopeKey: "tcoin:11142220", started: true, skipped: false, runStatus: "error", error: "fixture failure" });
     await expect(executeClaimedStrictIndexerTouchRequest({
       supabase: { schema: () => ({ rpc }) } as never,
@@ -246,6 +246,6 @@ describe("executeClaimedStrictIndexerTouchRequest", () => {
         requestedAt: "now", claimedAt: "now", attemptCount: 1, runAttemptId: "00000000-0000-0000-0000-000000000012",
       },
     })).rejects.toThrow("reported failure");
-    expect(rpc).toHaveBeenCalledWith("complete_touch_request_v1", expect.objectContaining({ p_status: "failed", p_run_status: "error" }));
+    expect(rpc).toHaveBeenCalledWith("finish_owned_touch_request_v1", expect.objectContaining({ p_queue_status: "failed", p_run_status: "error" }));
   });
 });

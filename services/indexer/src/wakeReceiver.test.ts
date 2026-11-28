@@ -3,10 +3,9 @@ import http from "node:http";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { StrictIndexerProfile } from "./types";
 
-const h = vi.hoisted(() => ({ claim: vi.fn(), complete: vi.fn(), recover: vi.fn() }));
-vi.mock("./touchQueue", async (load) => ({ ...(await load<typeof import("./touchQueue")>()), claimStrictIndexerTouchRequest: h.claim, completeIndexerTouchRequest: h.complete }));
-vi.mock("./state/runControl", async (load) => ({ ...(await load<typeof import("./state/runControl")>()), recoverOwnedRun: h.recover }));
-import { createIndexerWakeNodeHandler, handleIndexerWake, type WakeReceiverDependencies } from "./wakeReceiver";
+const h = vi.hoisted(() => ({ claim: vi.fn(), finish: vi.fn() }));
+vi.mock("./touchQueue", async (load) => ({ ...(await load<typeof import("./touchQueue")>()), claimStrictIndexerTouchRequest: h.claim, finishOwnedIndexerTouchRequest: h.finish }));
+import { createIndexerWakeNodeHandler, handleIndexerWake, waitForRetainedWakeRunsForTests, type WakeReceiverDependencies } from "./wakeReceiver";
 
 const profile: StrictIndexerProfile = {
   citySlug: "tcoin", chainId: 11142220, scopeKey: "tcoin:11142220", rpcUrl: "https://rpc.example.test/",
@@ -16,7 +15,7 @@ const claimed = {
   requestId: 4, scopeKey: profile.scopeKey, citySlug: "tcoin", chainId: 11142220, source: "next-api",
   requestedAt: "now", claimedAt: "now", attemptCount: 1, runAttemptId: "00000000-0000-0000-0000-000000000004",
 };
-const wakeRequest = (body: unknown = { scopeKey: profile.scopeKey, chainId: profile.chainId }, token = "good") =>
+const wakeRequest = (body: unknown = { scopeKey: profile.scopeKey, chainId: profile.chainId, requestId: 4 }, token = "good") =>
   new Request("http://receiver/wake", { method: "POST", headers: { Authorization: `Bearer ${token}` }, body: JSON.stringify(body) });
 const dependencies = (overrides: Partial<WakeReceiverDependencies> = {}): WakeReceiverDependencies => ({
   verifyBearer: vi.fn().mockResolvedValue(true), supabase: {} as never, client: {} as never, profile,
@@ -25,7 +24,7 @@ const dependencies = (overrides: Partial<WakeReceiverDependencies> = {}): WakeRe
 });
 
 describe("handleIndexerWake", () => {
-  beforeEach(() => { h.claim.mockReset(); h.complete.mockReset(); h.recover.mockReset(); });
+  beforeEach(() => { h.claim.mockReset(); h.finish.mockReset(); });
   afterEach(() => vi.useRealTimers());
 
   it.each(["", "preview", "production", "unknown"])("rejects environment %j before claim", async (appEnvironment) => {
@@ -53,12 +52,24 @@ describe("handleIndexerWake", () => {
     expect(h.claim).not.toHaveBeenCalled();
   });
 
-  it("recovers only the claimed run ownership after child failure", async () => {
-    h.claim.mockResolvedValue(claimed); h.recover.mockResolvedValue(true); h.complete.mockResolvedValue(undefined);
+  it("acknowledges promptly and finishes only the claimed attempt after child failure", async () => {
+    h.claim.mockResolvedValue(claimed); h.finish.mockResolvedValue(true);
     const response = await handleIndexerWake(wakeRequest(), dependencies({ runClaimedWorker: vi.fn().mockRejectedValue(new Error("deadline")) }));
-    expect(response.status).toBe(503);
-    expect(h.recover).toHaveBeenCalledWith(expect.objectContaining({ scopeKey: claimed.scopeKey, runAttemptId: claimed.runAttemptId }));
-    expect(h.complete).toHaveBeenCalledWith(expect.objectContaining({ requestId: claimed.requestId, status: "failed" }));
+    expect(response.status).toBe(202);
+    await waitForRetainedWakeRunsForTests();
+    expect(h.finish).toHaveBeenCalledWith(expect.objectContaining({ request: claimed, status: "failed" }));
+  });
+
+  it("returns the accepted receipt without awaiting the retained worker", async () => {
+    let release!: () => void;
+    h.claim.mockResolvedValue(claimed);
+    const runClaimedWorker = vi.fn(() => new Promise<void>((resolve) => { release = resolve; }));
+    const response = await handleIndexerWake(wakeRequest(), dependencies({ runClaimedWorker }));
+    expect(response.status).toBe(202);
+    await expect(response.json()).resolves.toMatchObject({ status: "accepted", requestId: claimed.requestId });
+    expect(runClaimedWorker).toHaveBeenCalledTimes(1);
+    release();
+    await waitForRetainedWakeRunsForTests();
   });
 
   it("contains malformed and claim failures so the same HTTP server handles a following request", async () => {
@@ -70,10 +81,10 @@ describe("handleIndexerWake", () => {
     const headers = { Authorization: "Bearer good", "Content-Type": "application/json" };
     const malformed = await fetch(`http://127.0.0.1:${address.port}/wake`, { method: "POST", headers, body: "{" });
     expect(malformed.status).toBe(400);
-    const failed = await fetch(`http://127.0.0.1:${address.port}/wake`, { method: "POST", headers, body: JSON.stringify({ scopeKey: profile.scopeKey, chainId: profile.chainId }) });
+    const failed = await fetch(`http://127.0.0.1:${address.port}/wake`, { method: "POST", headers, body: JSON.stringify({ scopeKey: profile.scopeKey, chainId: profile.chainId, requestId: 4 }) });
     expect(failed.status).toBe(503);
-    const following = await fetch(`http://127.0.0.1:${address.port}/wake`, { method: "POST", headers, body: JSON.stringify({ scopeKey: profile.scopeKey, chainId: profile.chainId }) });
-    expect(following.status).toBe(200);
+    const following = await fetch(`http://127.0.0.1:${address.port}/wake`, { method: "POST", headers, body: JSON.stringify({ scopeKey: profile.scopeKey, chainId: profile.chainId, requestId: 4 }) });
+    expect(following.status).toBe(202);
     await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
   });
 

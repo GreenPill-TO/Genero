@@ -38,8 +38,10 @@ const formatWallet = (wallet: string | null) => {
 
 export function TransactionHistoryTab({
   onBackToDashboard,
+  dataRevision = 0,
 }: {
   onBackToDashboard: () => void;
+  dataRevision?: number;
 }) {
   const { userData } = useAuth();
   const [rows, setRows] = useState<DisplayRow[]>([]);
@@ -158,7 +160,7 @@ export function TransactionHistoryTab({
     return () => {
       isMounted = false;
     };
-  }, [userId]);
+  }, [userId, dataRevision]);
 
   return (
     <div className="space-y-5">

@@ -21,7 +21,7 @@ describe("POST /api/indexer/touch", () => {
     process.env.NEXT_PUBLIC_CITYCOIN = "tcoin";
     process.env.INDEXER_CHAIN_ID = "11142220";
     h.getUser.mockResolvedValue({ data: { user: { id: "auth-user-1" } }, error: null });
-    h.dispatch.mockResolvedValue({ dispatchStatus: "dispatched" });
+    h.dispatch.mockResolvedValue({ dispatchStatus: "accepted" });
   });
 
   it("requires a verified bearer even in development", async () => {
@@ -47,7 +47,7 @@ describe("POST /api/indexer/touch", () => {
     h.rpc.mockResolvedValue({ data: { scopeKey: "tcoin:11142220", runStatus: "queued", queued: true, skipped: false, requestId: 12 }, error: null });
     const response = await POST(request({ citySlug: "tcoin" }));
     expect(response.status).toBe(202);
-    await expect(response.json()).resolves.toMatchObject({ scopeKey: "tcoin:11142220", started: true, queued: true, dispatchStatus: "dispatched" });
+    await expect(response.json()).resolves.toMatchObject({ scopeKey: "tcoin:11142220", started: true, queued: true, dispatchStatus: "accepted" });
     expect(h.rpc).toHaveBeenCalledWith("request_indexer_touch_v1", { p_city_slug: "tcoin", p_chain_id: 11142220, p_source: "next-api" });
     expect(h.dispatch).toHaveBeenCalledWith({ bearer: "verified-user-token", scopeKey: "tcoin:11142220", requestId: 12 });
   });

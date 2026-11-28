@@ -32,7 +32,7 @@ describe("wallet POST to external receiver integration", () => {
     const response = await POST(new Request("http://wallet/api/indexer/touch", {
       method: "POST", headers: { Authorization: "Bearer fixture-user-token", "Content-Type": "application/json" }, body: JSON.stringify({ citySlug: "tcoin" }),
     }));
-    await expect(response.json()).resolves.toMatchObject({ dispatchStatus: "dispatched", started: true, scopeKey: profile.scopeKey });
+    await expect(response.json()).resolves.toMatchObject({ dispatchStatus: "accepted", started: true, scopeKey: profile.scopeKey });
     expect(runClaimedWorker).toHaveBeenCalledTimes(1);
     expect(h.claim).toHaveBeenCalledTimes(1);
   });

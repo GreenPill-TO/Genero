@@ -31,12 +31,37 @@ function normaliseWalletAddress(value: string): Address {
   return value as Address;
 }
 
-export const useTokenBalance = (walletAddress: string | null) => {
+async function resolveBalanceReadProfile() {
+  const environment = (process.env.NEXT_PUBLIC_APP_ENVIRONMENT ?? "").trim().toLowerCase();
+  if (environment === "production") {
+    const runtime = getTorontoCoinRuntimeConfig({
+      citySlug: process.env.NEXT_PUBLIC_CITYCOIN ?? "tcoin",
+      chainId: TORONTOCOIN_RUNTIME.chainId,
+    });
+    if (runtime) return { tokenAddress: runtime.cplTcoin.address, rpcUrl: runtime.rpcUrl, chainId: runtime.chainId, tokenDecimals: runtime.cplTcoin.decimals };
+    const activeContracts = await getActiveCityContracts();
+    return { tokenAddress: activeContracts.contracts.TCOIN, chainId: activeContracts.chainId, rpcUrl: getRpcUrlForChainId(activeContracts.chainId), tokenDecimals: 18 };
+  }
+  if (!["local", "development", "staging"].includes(environment)) return null;
+  const chainId = Number(process.env.NEXT_PUBLIC_TCOIN_READ_CHAIN_ID ?? "");
+  const tokenAddress = (process.env.NEXT_PUBLIC_TCOIN_READ_TOKEN_ADDRESS ?? "").trim();
+  const rpcValue = (process.env.NEXT_PUBLIC_TCOIN_READ_RPC_URL ?? "").trim();
+  if (chainId !== 11142220 || !/^0x[0-9a-fA-F]{40}$/.test(tokenAddress) || /^0x0{40}$/i.test(tokenAddress)) return null;
+  try {
+    const rpc = new URL(rpcValue);
+    if ((rpc.protocol !== "https:" && !["127.0.0.1", "localhost"].includes(rpc.hostname)) || rpc.username || rpc.password) return null;
+    return { tokenAddress, rpcUrl: rpc.toString(), chainId, tokenDecimals: 6 };
+  } catch { return null; }
+}
+
+export const useTokenBalance = (walletAddress: string | null, options?: { dataRevision?: number }) => {
+  const dataRevision = options?.dataRevision ?? 0;
   const [balance, setBalance] = useState<string>("0");
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
 
   const fetchBalance = useCallback(async () => {
+    void dataRevision;
     if (!walletAddress) {
       return;
     }
@@ -45,27 +70,9 @@ export const useTokenBalance = (walletAddress: string | null) => {
     setError(null);
 
     try {
-      let tokenAddress: string;
-      let rpcUrl: string;
-      let chainId = TORONTOCOIN_RUNTIME.chainId;
-      let tokenDecimals = 18;
-
-      const torontoCoinRuntime = getTorontoCoinRuntimeConfig({
-        citySlug: process.env.NEXT_PUBLIC_CITYCOIN ?? "tcoin",
-        chainId: TORONTOCOIN_RUNTIME.chainId,
-      });
-
-      if (torontoCoinRuntime) {
-        tokenAddress = torontoCoinRuntime.cplTcoin.address;
-        rpcUrl = torontoCoinRuntime.rpcUrl;
-        chainId = torontoCoinRuntime.chainId;
-        tokenDecimals = torontoCoinRuntime.cplTcoin.decimals;
-      } else {
-        const activeContracts = await getActiveCityContracts();
-        tokenAddress = activeContracts.contracts.TCOIN;
-        chainId = activeContracts.chainId;
-        rpcUrl = getRpcUrlForChainId(chainId);
-      }
+      const profile = await resolveBalanceReadProfile();
+      if (!profile) throw new Error("Celo Sepolia balance read is not configured.");
+      const { tokenAddress, rpcUrl, chainId, tokenDecimals } = profile;
 
       const client = getCachedPublicClient(chainId, rpcUrl);
 
@@ -98,7 +105,7 @@ export const useTokenBalance = (walletAddress: string | null) => {
     } finally {
       setLoading(false);
     }
-  }, [walletAddress]);
+  }, [dataRevision, walletAddress]);
 
   useEffect(() => {
     fetchBalance();

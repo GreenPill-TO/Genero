@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback } from "react";
-import { triggerIndexerTouch } from "@shared/lib/indexer/trigger";
+import { observeIndexerTouchRequest, triggerIndexerTouch } from "@shared/lib/indexer/trigger";
 
 export function useIndexerTrigger(options?: {
   citySlug?: string;
@@ -25,5 +25,6 @@ export function useIndexerTrigger(options?: {
 
   return {
     triggerNow: touch,
+    observeRequest: observeIndexerTouchRequest,
   };
 }

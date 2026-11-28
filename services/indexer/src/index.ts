@@ -247,7 +247,7 @@ export async function runIndexerTouch(options: {
         activePools: discovery.activePools,
       });
 
-      await completeRun({
+      if (!options.runAttemptId) await completeRun({
         supabase: options.supabase,
         scopeKey,
         status: "success",
@@ -350,7 +350,7 @@ export async function runIndexerTouch(options: {
       lastTxHash: persistResult.lastTxHash,
     });
 
-    await completeRun({
+    if (!options.runAttemptId) await completeRun({
       supabase: options.supabase,
       scopeKey,
       status: "success",
@@ -388,7 +388,7 @@ export async function runIndexerTouch(options: {
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unknown indexer error";
 
-    await completeRun({
+    if (!options.runAttemptId) await completeRun({
       supabase: options.supabase,
       scopeKey,
       status: "error",

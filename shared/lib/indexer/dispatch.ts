@@ -59,7 +59,17 @@ export async function dispatchIndexerWake(options: {
       redirect: "error",
     });
     if (!response.ok) return { dispatchStatus: "unavailable", reason: "wake_rejected" };
-    return { dispatchStatus: "dispatched", reason: undefined };
+    const receipt = await response.json() as Record<string, unknown>;
+    const receiptStatus = receipt.status;
+    if (
+      !["accepted", "running"].includes(String(receiptStatus)) ||
+      receipt.scopeKey !== options.scopeKey ||
+      Number(receipt.requestId) !== Number(options.requestId) ||
+      Number(receipt.chainId) !== config.chainId
+    ) {
+      return { dispatchStatus: "unavailable", reason: "wake_receipt_mismatch" };
+    }
+    return { dispatchStatus: "accepted", reason: undefined };
   } catch {
     return { dispatchStatus: "unavailable", reason: "wake_unreachable" };
   }

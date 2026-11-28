@@ -157,27 +157,42 @@ export async function executeClaimedStrictIndexerTouchRequest(options: {
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unknown strict indexer error";
-    await completeIndexerTouchRequest({
-      supabase: options.supabase,
-      requestId: options.request.requestId,
-      status: "failed",
-      runStatus: "error",
-      error: message,
-    });
+    await finishOwnedIndexerTouchRequest({ supabase: options.supabase, request: options.request, status: "failed", runStatus: "error", error: message });
     throw error;
   }
 
-  await completeIndexerTouchRequest({
-    supabase: options.supabase,
-    requestId: options.request.requestId,
+  const finished = await finishOwnedIndexerTouchRequest({
+    supabase: options.supabase, request: options.request,
     status: result.runStatus === "error" ? "failed" : "completed",
     runStatus: result.runStatus === "error" ? "error" : result.runStatus === "skipped" ? "skipped" : "success",
     error: result.error,
   });
+  if (!finished) throw new Error("Strict indexer run ownership was superseded before completion.");
   if (result.runStatus === "error") {
     throw new Error("Strict indexer run reported failure.");
   }
   return result;
+}
+
+export async function finishOwnedIndexerTouchRequest(options: {
+  supabase: SupabaseClient<any, any, any>;
+  request: ClaimedIndexerTouchRequest;
+  status: "completed" | "failed";
+  runStatus: "success" | "error" | "skipped";
+  error?: string;
+}) {
+  if (!options.request.runAttemptId) return false;
+  const { data, error } = await options.supabase.schema("indexer").rpc("finish_owned_touch_request_v1", {
+    p_scope_key: options.request.scopeKey,
+    p_request_id: options.request.requestId,
+    p_attempt_id: options.request.runAttemptId,
+    p_queue_status: options.status,
+    p_run_status: options.runStatus,
+    p_error: options.error ?? null,
+    p_cooldown_seconds: 300,
+  });
+  if (error) throw new Error(`Failed to finish owned indexer touch request: ${error.message}`);
+  return data === true;
 }
 
 export async function completeIndexerTouchRequest(options: {

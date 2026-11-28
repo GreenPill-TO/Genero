@@ -2,7 +2,7 @@
 import { useAuth } from "@shared/api/hooks/useAuth";
 import Link from "next/link";
 import React from "react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { WalletHome } from "@tcoin/wallet/components/dashboard/WalletHome";
 import { SimpleWalletHome } from "@tcoin/wallet/components/dashboard/SimpleWalletHome";
 import { DashboardFooter } from "@tcoin/wallet/components/DashboardFooter";
@@ -25,6 +25,7 @@ import { cn } from "@shared/utils/classnames";
 import { useUserSettings } from "@shared/hooks/useUserSettings";
 import { useIndexerTrigger } from "@shared/hooks/useIndexerTrigger";
 import type { IndexerTouchResponse } from "@shared/lib/indexer/types";
+import { clearPendingIndexerReceipt, INDEXER_TOUCH_RECEIPT_EVENT, readPendingIndexerReceipt } from "@shared/lib/indexer/trigger";
 
 const VALID_TAB_KEYS = new Set(["home", "receive", "send", "contacts", "more", "history"]);
 const FOCUSED_TAB_KEYS = new Set(["receive", "send", "contacts", "history"]);
@@ -138,8 +139,10 @@ export default function Dashboard() {
   const [loadedTabs, setLoadedTabs] = useState<Partial<Record<TabKey, AsyncTabComponent>>>({});
   const [refreshState, setRefreshState] = useState<IndexerTouchResponse | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [dataRevision, setDataRevision] = useState(0);
+  const observationRef = useRef<AbortController | null>(null);
   const router = useRouter();
-  const { triggerNow: refreshWalletData } = useIndexerTrigger({ enabled: isAuthenticated, citySlug: "tcoin" });
+  const { triggerNow: refreshWalletData, observeRequest } = useIndexerTrigger({ enabled: isAuthenticated, citySlug: "tcoin" });
   const experienceMode: UserSettingsExperienceMode = bootstrap?.preferences.experienceMode ?? "simple";
   const pendingPaymentIntent: UserSettingsPendingPaymentIntent | null =
     bootstrap?.signup?.pendingPaymentIntent ?? null;
@@ -216,16 +219,64 @@ export default function Dashboard() {
     [preloadTab, refreshWalletData, router, validTabs]
   );
 
+  const observeReceipt = useCallback(async (receipt: IndexerTouchResponse) => {
+    if (receipt.dispatchStatus !== "accepted" || !receipt.requestId) return;
+    observationRef.current?.abort();
+    const controller = new AbortController();
+    observationRef.current = controller;
+    try {
+      const terminal = await observeRequest({ requestId: receipt.requestId, scopeKey: receipt.scopeKey, signal: controller.signal });
+      if (terminal.status === "completed" && terminal.runStatus === "success") {
+        setDataRevision((current) => current + 1);
+      }
+      clearPendingIndexerReceipt(receipt.requestId);
+      setRefreshState({ ...receipt, runStatus: terminal.runStatus ?? undefined, skipped: terminal.runStatus === "skipped" });
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === "AbortError")) {
+        setRefreshState((current) => current ? { ...current, reason: "status_unavailable" } : current);
+      }
+    } finally {
+      if (observationRef.current === controller) observationRef.current = null;
+      setRefreshing(false);
+    }
+  }, [observeRequest]);
+
   const handleRefreshWalletData = useCallback(async () => {
     setRefreshing(true);
     try {
-      setRefreshState(await refreshWalletData());
+      const receipt = await refreshWalletData();
+      setRefreshState(receipt);
+      if (receipt.dispatchStatus !== "accepted") setRefreshing(false);
     } catch {
       setRefreshState({ scopeKey: "tcoin:11142220", started: false, queued: false, skipped: true, dispatchStatus: "unavailable", reason: "wake_unavailable" });
-    } finally {
       setRefreshing(false);
     }
   }, [refreshWalletData]);
+
+  useEffect(() => {
+    if (!isAuthenticated) {
+      observationRef.current?.abort();
+      return;
+    }
+    const pending = readPendingIndexerReceipt();
+    if (pending?.dispatchStatus === "accepted" && pending.requestId) {
+      setRefreshState(pending);
+      setRefreshing(true);
+      void observeReceipt(pending);
+    }
+    const handleReceipt = (event: Event) => {
+      const receipt = (event as CustomEvent<IndexerTouchResponse>).detail;
+      if (receipt?.dispatchStatus !== "accepted" || !receipt.requestId) return;
+      setRefreshState(receipt);
+      setRefreshing(true);
+      void observeReceipt(receipt);
+    };
+    window.addEventListener(INDEXER_TOUCH_RECEIPT_EVENT, handleReceipt);
+    return () => {
+      window.removeEventListener(INDEXER_TOUCH_RECEIPT_EVENT, handleReceipt);
+      observationRef.current?.abort();
+    };
+  }, [isAuthenticated, observeReceipt]);
 
   const handleContactsResolved = useCallback((records: ContactRecord[]) => {
     setCachedContacts((current) => (areContactRecordsEqual(current, records) ? current : records));
@@ -243,11 +294,12 @@ export default function Dashboard() {
     if (isLoadingUser || error) return null;
     if (activeTab === "home") {
       if (experienceMode === "simple") {
-        return <SimpleWalletHome tokenLabel="TCOIN" />;
+        return <SimpleWalletHome tokenLabel="TCOIN" dataRevision={dataRevision} />;
       }
       return (
         <WalletHome
           tokenLabel="TCOIN"
+          dataRevision={dataRevision}
           onOpenTransactionHistory={() => handleTabChange("history")}
         />
       );
@@ -317,6 +369,7 @@ export default function Dashboard() {
       }
       return (
         <TransactionHistoryTab
+          dataRevision={dataRevision}
           onBackToDashboard={() => handleTabChange("home")}
         />
       );
@@ -340,6 +393,7 @@ export default function Dashboard() {
     handleTabChange,
     handleContactsResolved,
     shouldResumePendingPayment,
+    dataRevision,
   ]);
 
   useEffect(() => {
@@ -424,8 +478,16 @@ export default function Dashboard() {
             </button>
             {refreshState ? (
               <p role="status" className="text-sm text-muted-foreground">
-                {refreshState.dispatchStatus === "dispatched"
-                  ? "Wallet refresh dispatched."
+                {refreshState.runStatus === "success"
+                  ? "Wallet data refreshed."
+                  : refreshState.runStatus === "error"
+                    ? "Wallet refresh failed."
+                    : refreshState.runStatus === "skipped"
+                      ? "Wallet refresh skipped."
+                      : refreshState.reason === "status_unavailable"
+                        ? "Wallet refresh status unavailable."
+                  : refreshState.dispatchStatus === "accepted"
+                  ? "Wallet refresh accepted and running."
                   : refreshState.queued || refreshState.reason === "already_queued"
                     ? "Wallet refresh queued; worker unavailable."
                     : "Wallet refresh unavailable."}
