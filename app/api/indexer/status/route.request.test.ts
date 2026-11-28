@@ -25,6 +25,15 @@ describe("GET /api/indexer/status exact request", () => {
     expect(h.rpc).toHaveBeenCalledWith("indexer_touch_request_status_v1", { p_request_id: 12 });
   });
 
+  it("allows a second authenticated TCOIN participant to observe the same coalesced request", async () => {
+    const first = await GET(request("12", "user-a-token"));
+    h.getUser.mockResolvedValueOnce({ data: { user: { id: "user-b" } }, error: null });
+    const second = await GET(request("12", "user-b-token"));
+    expect(first.status).toBe(200);
+    expect(second.status).toBe(200);
+    await expect(second.json()).resolves.toMatchObject({ requestId: 12, scopeKey: "tcoin:11142220", chainId: 11142220 });
+  });
+
   it("returns not found rather than another user's or another-chain row", async () => {
     h.rpc.mockResolvedValue({ data: null, error: null });
     expect((await GET(request())).status).toBe(404);

@@ -220,19 +220,18 @@ BEGIN
   WHERE id = p_request_id AND scope_key = lower(trim(p_scope_key))
     AND run_attempt_id = p_attempt_id AND status = 'running'
   FOR UPDATE;
-  IF NOT FOUND OR NOT EXISTS (
-    SELECT 1 FROM indexer.run_control
-    WHERE scope_key = lower(trim(p_scope_key)) AND active_attempt_id = p_attempt_id AND last_status = 'running'
-  ) THEN
-    RETURN false;
-  END IF;
+  IF NOT FOUND THEN RETURN false; END IF;
+  IF p_run_status = 'success' AND NOT EXISTS (
+    SELECT 1 FROM indexer.run_control WHERE scope_key = lower(trim(p_scope_key))
+      AND active_attempt_id = p_attempt_id AND last_status = 'running'
+  ) THEN RETURN false; END IF;
   UPDATE indexer.run_control
   SET last_status = p_run_status, last_error = NULLIF(trim(COALESCE(p_error, '')), ''),
       last_completed_at = CASE WHEN p_run_status = 'success' THEN now_utc ELSE last_completed_at END,
       next_eligible_complete_at = CASE WHEN p_run_status = 'success' THEN now_utc + make_interval(secs => GREATEST(p_cooldown_seconds, 1)) ELSE next_eligible_complete_at END,
       next_eligible_start_at = CASE WHEN p_run_status = 'error' THEN now_utc ELSE next_eligible_start_at END,
       active_attempt_id = NULL, updated_at = now_utc
-  WHERE scope_key = lower(trim(p_scope_key)) AND active_attempt_id = p_attempt_id;
+  WHERE scope_key = lower(trim(p_scope_key)) AND active_attempt_id = p_attempt_id AND last_status = 'running';
   UPDATE indexer.touch_requests
   SET status = p_queue_status, completed_at = now_utc, updated_at = now_utc,
       last_run_status = p_run_status, last_error = NULLIF(trim(COALESCE(p_error, '')), '')
@@ -252,8 +251,8 @@ DECLARE row_value indexer.touch_requests%ROWTYPE;
 BEGIN
   IF auth.uid() IS NULL THEN RAISE EXCEPTION 'authentication required'; END IF;
   SELECT * INTO row_value FROM indexer.touch_requests
-  WHERE id = p_request_id AND requested_by = auth.uid() AND chain_id = 11142220
-    AND scope_key = lower(city_slug) || ':11142220';
+  WHERE id = p_request_id AND chain_id = 11142220
+    AND scope_key = 'tcoin:11142220' AND lower(city_slug) = 'tcoin';
   IF NOT FOUND THEN RETURN NULL; END IF;
   RETURN jsonb_build_object(
     'requestId', row_value.id, 'scopeKey', row_value.scope_key, 'chainId', row_value.chain_id,

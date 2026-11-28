@@ -8,11 +8,11 @@ import { observeIndexerTouchRequest, triggerIndexerTouch } from "./trigger";
 describe("triggerIndexerTouch", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
-    h.getSession.mockResolvedValue({ data: { session: { access_token: "access-token" } }, error: null });
+    h.getSession.mockReset().mockResolvedValue({ data: { session: { access_token: "access-token" } }, error: null });
   });
 
   it("shares an exact observation and stops after its terminal receipt", async () => {
-    const fetchMock = vi.spyOn(window, "fetch").mockResolvedValue(Response.json({
+    const fetchMock = vi.spyOn(window, "fetch").mockImplementation(async () => Response.json({
       requestId: 12, scopeKey: "tcoin:11142220", chainId: 11142220,
       status: "completed", runStatus: "success", completedAt: "now",
     }));
@@ -30,6 +30,21 @@ describe("triggerIndexerTouch", () => {
     }));
     await expect(observeIndexerTouchRequest({ requestId: 12, scopeKey: "tcoin:11142220" }))
       .rejects.toThrow("did not match its receipt");
+  });
+
+  it("lets two authenticated participants observe the same coalesced job to completion", async () => {
+    h.getSession
+      .mockResolvedValueOnce({ data: { session: { access_token: "user-a-token" } }, error: null })
+      .mockResolvedValueOnce({ data: { session: { access_token: "user-b-token" } }, error: null });
+    const fetchMock = vi.spyOn(window, "fetch").mockImplementation(async () => Response.json({
+      requestId: 12, scopeKey: "tcoin:11142220", chainId: 11142220,
+      status: "completed", runStatus: "success", completedAt: "now",
+    }));
+    const options = { requestId: 12, scopeKey: "tcoin:11142220" };
+    await expect(observeIndexerTouchRequest(options)).resolves.toMatchObject({ runStatus: "success" });
+    await expect(observeIndexerTouchRequest(options)).resolves.toMatchObject({ runStatus: "success" });
+    expect(fetchMock).toHaveBeenNthCalledWith(1, expect.any(String), expect.objectContaining({ headers: expect.objectContaining({ Authorization: "Bearer user-a-token" }) }));
+    expect(fetchMock).toHaveBeenNthCalledWith(2, expect.any(String), expect.objectContaining({ headers: expect.objectContaining({ Authorization: "Bearer user-b-token" }) }));
   });
 
   it("coalesces concurrent deliberate clicks and permits a later explicit retry", async () => {

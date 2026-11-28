@@ -120,23 +120,65 @@ BEGIN
 END;
 $$;
 
-UPDATE indexer.touch_requests
-SET requested_by = '00000000-0000-0000-0000-000000000123'::uuid
-WHERE source = 'fixture-stale';
+DO $$
+DECLARE claimed jsonb; request_id bigint; attempt_id uuid; other_attempt uuid := '00000000-0000-0000-0000-000000000777';
+BEGIN
+  INSERT INTO indexer.touch_requests (scope_key, city_slug, chain_id, source, status)
+  VALUES ('tcoin:11142220', 'tcoin', 11142220, 'fixture-prestart-failure', 'queued');
+  claimed := indexer.claim_touch_request_for_chain_v1('tcoin:11142220', 11142220);
+  request_id := (claimed->>'requestId')::bigint; attempt_id := (claimed->>'runAttemptId')::uuid;
+  IF NOT indexer.finish_owned_touch_request_v1('tcoin:11142220', request_id, attempt_id, 'failed', 'error', 'pre-start RPC failure', 1) THEN
+    RAISE EXCEPTION 'exact pre-start failure did not terminate its queue attempt';
+  END IF;
+
+  INSERT INTO indexer.touch_requests (scope_key, city_slug, chain_id, source, status)
+  VALUES ('tcoin:11142220', 'tcoin', 11142220, 'fixture-prestart-skipped', 'queued');
+  claimed := indexer.claim_touch_request_for_chain_v1('tcoin:11142220', 11142220);
+  request_id := (claimed->>'requestId')::bigint; attempt_id := (claimed->>'runAttemptId')::uuid;
+  IF NOT indexer.finish_owned_touch_request_v1('tcoin:11142220', request_id, attempt_id, 'completed', 'skipped', NULL, 1) THEN
+    RAISE EXCEPTION 'exact pre-start skip did not terminate its queue attempt';
+  END IF;
+
+  INSERT INTO indexer.touch_requests (scope_key, city_slug, chain_id, source, status)
+  VALUES ('tcoin:11142220', 'tcoin', 11142220, 'fixture-other-run-owner', 'queued');
+  claimed := indexer.claim_touch_request_for_chain_v1('tcoin:11142220', 11142220);
+  request_id := (claimed->>'requestId')::bigint; attempt_id := (claimed->>'runAttemptId')::uuid;
+  UPDATE indexer.run_control SET last_status = 'running', active_attempt_id = other_attempt WHERE scope_key = 'tcoin:11142220';
+  IF NOT indexer.finish_owned_touch_request_v1('tcoin:11142220', request_id, attempt_id, 'failed', 'error', 'pre-start failure beside another run', 1) THEN
+    RAISE EXCEPTION 'pre-start failure beside another run did not finish its own queue row';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM indexer.run_control WHERE scope_key = 'tcoin:11142220' AND last_status = 'running' AND active_attempt_id = other_attempt) THEN
+    RAISE EXCEPTION 'pre-start terminal update stomped another active run owner';
+  END IF;
+  UPDATE indexer.run_control SET last_status = 'error', active_attempt_id = NULL, next_eligible_start_at = now() WHERE scope_key = 'tcoin:11142220';
+  INSERT INTO indexer.touch_requests (scope_key, city_slug, chain_id, source, status)
+  VALUES ('tcoin:11142220', 'tcoin', 11142220, 'fixture-next-deliberate-retry', 'queued');
+  claimed := indexer.claim_touch_request_for_chain_v1('tcoin:11142220', 11142220);
+  IF claimed->>'source' <> 'fixture-next-deliberate-retry' THEN RAISE EXCEPTION 'next deliberate retry was not claimable'; END IF;
+END;
+$$;
+
+SELECT set_config('app.fixture_tcoin_id', id::text, true) FROM indexer.touch_requests WHERE source = 'fixture-stale';
+SELECT set_config('app.fixture_mainnet_id', id::text, true) FROM indexer.touch_requests WHERE source = 'fixture-mainnet';
+SELECT set_config('app.fixture_other_scope_id', id::text, true) FROM indexer.touch_requests WHERE source = 'fixture-other-scope';
 SET LOCAL ROLE authenticated;
 SET LOCAL request.jwt.claim.sub = '00000000-0000-0000-0000-000000000123';
 DO $$
 DECLARE status_value jsonb;
 BEGIN
-  SELECT public.indexer_touch_request_status_v1(id) INTO status_value
-  FROM indexer.touch_requests WHERE source = 'fixture-stale';
+  status_value := public.indexer_touch_request_status_v1(current_setting('app.fixture_tcoin_id')::bigint);
   IF status_value IS NULL
      OR (SELECT array_agg(key ORDER BY key) FROM jsonb_object_keys(status_value) key)
         <> ARRAY['chainId','completedAt','requestId','runStatus','scopeKey','status'] THEN
     RAISE EXCEPTION 'authenticated exact status was absent or exposed a non-minimal projection: %', status_value;
   END IF;
-  IF public.indexer_touch_request_status_v1((SELECT id FROM indexer.touch_requests WHERE source = 'fixture-mainnet')) IS NOT NULL THEN
-    RAISE EXCEPTION 'authenticated exact status exposed an out-of-chain row';
+  PERFORM set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000456', true);
+  IF public.indexer_touch_request_status_v1(current_setting('app.fixture_tcoin_id')::bigint) IS NULL THEN
+    RAISE EXCEPTION 'second authenticated participant could not observe the coalesced TCOIN Sepolia job';
+  END IF;
+  IF public.indexer_touch_request_status_v1(current_setting('app.fixture_mainnet_id')::bigint) IS NOT NULL
+     OR public.indexer_touch_request_status_v1(current_setting('app.fixture_other_scope_id')::bigint) IS NOT NULL THEN
+    RAISE EXCEPTION 'authenticated exact status exposed an out-of-chain or out-of-scope row';
   END IF;
 END;
 $$;

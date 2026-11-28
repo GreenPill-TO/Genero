@@ -38,9 +38,9 @@ async function resolveBalanceReadProfile() {
       citySlug: process.env.NEXT_PUBLIC_CITYCOIN ?? "tcoin",
       chainId: TORONTOCOIN_RUNTIME.chainId,
     });
-    if (runtime) return { tokenAddress: runtime.cplTcoin.address, rpcUrl: runtime.rpcUrl, chainId: runtime.chainId, tokenDecimals: runtime.cplTcoin.decimals };
+    if (runtime) return { tokenAddress: runtime.cplTcoin.address, rpcUrl: runtime.rpcUrl, chainId: runtime.chainId, tokenDecimals: runtime.cplTcoin.decimals, verifyChain: false };
     const activeContracts = await getActiveCityContracts();
-    return { tokenAddress: activeContracts.contracts.TCOIN, chainId: activeContracts.chainId, rpcUrl: getRpcUrlForChainId(activeContracts.chainId), tokenDecimals: 18 };
+    return { tokenAddress: activeContracts.contracts.TCOIN, chainId: activeContracts.chainId, rpcUrl: getRpcUrlForChainId(activeContracts.chainId), tokenDecimals: 18, verifyChain: false };
   }
   if (!["local", "development", "staging"].includes(environment)) return null;
   const chainId = Number(process.env.NEXT_PUBLIC_TCOIN_READ_CHAIN_ID ?? "");
@@ -50,7 +50,7 @@ async function resolveBalanceReadProfile() {
   try {
     const rpc = new URL(rpcValue);
     if ((rpc.protocol !== "https:" && !["127.0.0.1", "localhost"].includes(rpc.hostname)) || rpc.username || rpc.password) return null;
-    return { tokenAddress, rpcUrl: rpc.toString(), chainId, tokenDecimals: 6 };
+    return { tokenAddress, rpcUrl: rpc.toString(), chainId, tokenDecimals: 6, verifyChain: true };
   } catch { return null; }
 }
 
@@ -72,9 +72,12 @@ export const useTokenBalance = (walletAddress: string | null, options?: { dataRe
     try {
       const profile = await resolveBalanceReadProfile();
       if (!profile) throw new Error("Celo Sepolia balance read is not configured.");
-      const { tokenAddress, rpcUrl, chainId, tokenDecimals } = profile;
+      const { tokenAddress, rpcUrl, chainId, tokenDecimals, verifyChain } = profile;
 
       const client = getCachedPublicClient(chainId, rpcUrl);
+      if (verifyChain && await client.getChainId() !== 11142220) {
+        throw new Error("Celo Sepolia balance RPC reported a different chain.");
+      }
 
       const [balanceRaw, decimalsRaw] = await Promise.all([
         client.readContract({
