@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({ getUser: vi.fn(), rpc: vi.fn(), dispatch: vi.fn() }));
 vi.mock("@shared/lib/supabase/server", () => ({ createClient: () => ({ auth: { getUser: h.getUser }, rpc: h.rpc }) }));
+vi.mock("@shared/lib/supabase/bearerClient", () => ({ createBearerSupabaseClient: () => ({ rpc: h.rpc }) }));
 vi.mock("@shared/lib/indexer/dispatch", () => ({ CELO_SEPOLIA_CHAIN_ID: 11142220, dispatchIndexerWake: h.dispatch }));
 import { POST } from "./route";
 

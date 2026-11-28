@@ -21,6 +21,7 @@ export async function tryStartRun(options: {
   citySlug: string;
   chainId: number;
   cooldownSeconds?: number;
+  runAttemptId?: string;
 }): Promise<{
   started: boolean;
   skipped: boolean;
@@ -30,12 +31,15 @@ export async function tryStartRun(options: {
   const { supabase, scopeKey, citySlug, chainId } = options;
   const cooldownSeconds = options.cooldownSeconds ?? INDEXER_COOLDOWN_SECONDS;
 
-  const { data, error } = await supabase.rpc("indexer_try_start_run", {
-    p_scope_key: scopeKey,
-    p_city_slug: citySlug,
-    p_chain_id: chainId,
-    p_cooldown_seconds: cooldownSeconds,
-  });
+  const { data, error } = options.runAttemptId
+    ? await supabase.schema("indexer").rpc("start_owned_touch_run_v1", {
+        p_scope_key: scopeKey, p_city_slug: citySlug, p_chain_id: chainId,
+        p_attempt_id: options.runAttemptId, p_cooldown_seconds: cooldownSeconds,
+      })
+    : await supabase.rpc("indexer_try_start_run", {
+        p_scope_key: scopeKey, p_city_slug: citySlug, p_chain_id: chainId,
+        p_cooldown_seconds: cooldownSeconds,
+      });
 
   if (error) {
     throw new Error(`Failed to start indexer run: ${error.message}`);
@@ -60,20 +64,42 @@ export async function completeRun(options: {
   status: "success" | "error" | "skipped";
   errorMessage?: string;
   cooldownSeconds?: number;
+  runAttemptId?: string;
 }) {
   const { supabase, scopeKey, status, errorMessage } = options;
   const cooldownSeconds = options.cooldownSeconds ?? INDEXER_COOLDOWN_SECONDS;
 
-  const { error } = await supabase.rpc("indexer_complete_run", {
-    p_scope_key: scopeKey,
-    p_status: status,
-    p_error: errorMessage ?? null,
-    p_cooldown_seconds: cooldownSeconds,
-  });
+  const { data, error } = options.runAttemptId
+    ? await supabase.schema("indexer").rpc("complete_owned_touch_run_v1", {
+        p_scope_key: scopeKey, p_attempt_id: options.runAttemptId, p_status: status,
+        p_error: errorMessage ?? null, p_cooldown_seconds: cooldownSeconds,
+      })
+    : await supabase.rpc("indexer_complete_run", {
+        p_scope_key: scopeKey, p_status: status, p_error: errorMessage ?? null,
+        p_cooldown_seconds: cooldownSeconds,
+      });
 
   if (error) {
     throw new Error(`Failed to complete indexer run: ${error.message}`);
   }
+  if (options.runAttemptId && data !== true) {
+    throw new Error("Failed to complete indexer run: owned attempt is no longer active.");
+  }
+}
+
+export async function recoverOwnedRun(options: {
+  supabase: SupabaseClient<any, any, any>;
+  scopeKey: string;
+  runAttemptId: string;
+  errorMessage: string;
+}) {
+  const { data, error } = await options.supabase.schema("indexer").rpc("recover_owned_touch_run_v1", {
+    p_scope_key: options.scopeKey,
+    p_attempt_id: options.runAttemptId,
+    p_error: options.errorMessage,
+  });
+  if (error) throw new Error(`Failed to recover owned indexer run: ${error.message}`);
+  return data === true;
 }
 
 export async function getCheckpoint(options: {

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@shared/lib/supabase/server";
 import { CELO_SEPOLIA_CHAIN_ID, dispatchIndexerWake } from "@shared/lib/indexer/dispatch";
+import { createBearerSupabaseClient } from "@shared/lib/supabase/bearerClient";
 
 const DEFAULT_CITY_SLUG = "tcoin";
 
@@ -78,7 +79,8 @@ export async function POST(req: Request) {
       );
     }
 
-    const { data, error } = await supabase.rpc("request_indexer_touch_v1", {
+    const bearerClient = createBearerSupabaseClient(bearer);
+    const { data, error } = await bearerClient.rpc("request_indexer_touch_v1", {
       p_city_slug: requestedCitySlug,
       p_chain_id: configuredChainId,
       p_source: "next-api",

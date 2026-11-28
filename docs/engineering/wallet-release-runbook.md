@@ -8,6 +8,8 @@ Source-only checks do not prove hosted reachability, deployed test contracts, fu
 
 Use `scripts/indexer-strict-chain-claim.fixture.sql` only against an admitted isolated local database after migrations. It verifies service-only grants, mixed-chain/scope exclusion and stale in-scope reclaim inside a rolled-back transaction.
 
+The strict receiver requires `NEXT_PUBLIC_APP_ENVIRONMENT` to be exactly `local`, `development` or `staging`, and `INDEXER_TOUCH_WORKER_TIMEOUT_MS` to be between 1 and 840000 milliseconds. Invalid values must produce no queue claim or child spawn. Timeout recovery is fenced by the claim's `run_attempt_id`; confirm a wrong attempt cannot clear `run_control`, while the exact terminated attempt becomes retryable. Do not interpret process termination as rollback of a remote SQL request already accepted by PostgREST.
+
 ## Purpose
 
 Use this runbook to take the TorontoCoin wallet from "build is green" to "release is safe". It ties the current repo state to the exact env, validation, smoke, cron, indexer, and rollback checks needed before and after a production push.

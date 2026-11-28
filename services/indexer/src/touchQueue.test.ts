@@ -9,7 +9,7 @@ vi.mock("./index", () => ({
   runIndexerTouch: h.mockRunIndexerTouch,
 }));
 
-import { claimStrictIndexerTouchRequest, drainIndexerTouchQueueOnce } from "./touchQueue";
+import { claimStrictIndexerTouchRequest, drainIndexerTouchQueueOnce, executeClaimedStrictIndexerTouchRequest } from "./touchQueue";
 
 describe("drainIndexerTouchQueueOnce", () => {
   beforeEach(() => {
@@ -227,5 +227,25 @@ describe("claimStrictIndexerTouchRequest", () => {
       },
     })).rejects.toThrow("not Celo Sepolia");
     expect(rpc).not.toHaveBeenCalled();
+  });
+});
+
+describe("executeClaimedStrictIndexerTouchRequest", () => {
+  it("records and propagates a normal runStatus error instead of reporting completion", async () => {
+    const rpc = vi.fn().mockResolvedValue({ data: null, error: null });
+    h.mockRunIndexerTouch.mockResolvedValue({ scopeKey: "tcoin:11142220", started: true, skipped: false, runStatus: "error", error: "fixture failure" });
+    await expect(executeClaimedStrictIndexerTouchRequest({
+      supabase: { schema: () => ({ rpc }) } as never,
+      client: {} as never,
+      profile: {
+        citySlug: "tcoin", chainId: 11142220, scopeKey: "tcoin:11142220", rpcUrl: "https://rpc.example.test", cityVersion: 1,
+        contracts: { TCOIN: "0x0000000000000000000000000000000000000001" }, poolAddresses: [], initialBlock: 0, maxBlocksPerRun: 10,
+      },
+      request: {
+        requestId: 12, scopeKey: "tcoin:11142220", citySlug: "tcoin", chainId: 11142220, source: "test",
+        requestedAt: "now", claimedAt: "now", attemptCount: 1, runAttemptId: "00000000-0000-0000-0000-000000000012",
+      },
+    })).rejects.toThrow("reported failure");
+    expect(rpc).toHaveBeenCalledWith("complete_touch_request_v1", expect.objectContaining({ p_status: "failed", p_run_status: "error" }));
   });
 });

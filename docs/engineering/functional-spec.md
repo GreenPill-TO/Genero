@@ -6,6 +6,8 @@
 - The control reports whether work was dispatched, remains queued because the worker is unavailable, or is unavailable before queueing. Queue acceptance is not presented as completed indexing.
 - Concurrent clicks share one browser request; database claims provide cross-instance exclusion. If a wake fails after queueing, another deliberate click retries the existing queued request immediately without a timer or autonomous drain.
 - Current Dev/Preview work is Celo Sepolia `11142220` only. Missing/mismatched city, chain, scope, RPC, profile, authentication or Production mode stops strict execution before claim.
+- A conflicting browser cookie cannot change the verified user principal used to enqueue a refresh. Invalid receiver environment/deadline/body and unavailable authentication or database dependencies fail without claiming work or crashing the receiver.
+- When a child is terminated or fails, only its exact run ownership can be released. The wallet may retry deliberately after recovery; a concurrent/new owner is never cleared by the older attempt.
 
 ## Overview
 

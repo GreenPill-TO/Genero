@@ -14,6 +14,7 @@ export type ClaimedIndexerTouchRequest = {
   requestedAt: string;
   claimedAt: string | null;
   attemptCount: number;
+  runAttemptId?: string;
 };
 
 export type DrainIndexerTouchQueueResult =
@@ -68,6 +69,7 @@ function parseClaimedRequest(data: unknown): ClaimedIndexerTouchRequest | null {
   const requestId = Number(value.requestId);
   const chainId = Number(value.chainId);
   const attemptCount = Number(value.attemptCount ?? 0);
+  const runAttemptId = typeof value.runAttemptId === "string" ? value.runAttemptId : "";
 
   if (!Number.isFinite(requestId) || !Number.isFinite(chainId)) {
     return null;
@@ -82,6 +84,7 @@ function parseClaimedRequest(data: unknown): ClaimedIndexerTouchRequest | null {
     requestedAt: String(value.requestedAt ?? ""),
     claimedAt: typeof value.claimedAt === "string" ? value.claimedAt : null,
     attemptCount,
+    runAttemptId,
   };
 }
 
@@ -127,6 +130,9 @@ export async function claimStrictIndexerTouchRequest(options: {
   if (claimed && (claimed.scopeKey !== options.profile.scopeKey || claimed.chainId !== options.profile.chainId)) {
     throw new Error("Strict queue claim returned a request outside its configured chain and scope.");
   }
+  if (claimed && !claimed.runAttemptId) {
+    throw new Error("Strict queue claim returned no run ownership.");
+  }
   return claimed;
 }
 
@@ -139,21 +145,16 @@ export async function executeClaimedStrictIndexerTouchRequest(options: {
   if (options.request.scopeKey !== options.profile.scopeKey || options.request.chainId !== options.profile.chainId) {
     throw new Error("Claimed request does not match the strict indexer profile.");
   }
+  if (!options.request.runAttemptId) throw new Error("Strict claimed request is missing run ownership.");
+  let result: IndexerTouchResult;
   try {
-    const result = await runIndexerTouch({
+    result = await runIndexerTouch({
       supabase: options.supabase,
       citySlug: options.request.citySlug,
       strictProfile: options.profile,
       client: options.client,
+      runAttemptId: options.request.runAttemptId,
     });
-    await completeIndexerTouchRequest({
-      supabase: options.supabase,
-      requestId: options.request.requestId,
-      status: result.runStatus === "error" ? "failed" : "completed",
-      runStatus: result.runStatus === "error" ? "error" : result.runStatus === "skipped" ? "skipped" : "success",
-      error: result.error,
-    });
-    return result;
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unknown strict indexer error";
     await completeIndexerTouchRequest({
@@ -165,6 +166,18 @@ export async function executeClaimedStrictIndexerTouchRequest(options: {
     });
     throw error;
   }
+
+  await completeIndexerTouchRequest({
+    supabase: options.supabase,
+    requestId: options.request.requestId,
+    status: result.runStatus === "error" ? "failed" : "completed",
+    runStatus: result.runStatus === "error" ? "error" : result.runStatus === "skipped" ? "skipped" : "success",
+    error: result.error,
+  });
+  if (result.runStatus === "error") {
+    throw new Error("Strict indexer run reported failure.");
+  }
+  return result;
 }
 
 export async function completeIndexerTouchRequest(options: {

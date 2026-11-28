@@ -121,6 +121,7 @@ export async function runIndexerTouch(options: {
   citySlug?: string;
   strictProfile?: StrictIndexerProfile;
   client?: PublicClient;
+  runAttemptId?: string;
 }): Promise<IndexerTouchResult> {
   const legacyConfig = options.strictProfile ? null : resolveIndexerConfig();
   const config = options.strictProfile
@@ -154,6 +155,7 @@ export async function runIndexerTouch(options: {
     citySlug,
     chainId,
     cooldownSeconds: config.cooldownSeconds,
+    runAttemptId: options.runAttemptId,
   });
 
   if (!startResult.started) {
@@ -250,6 +252,7 @@ export async function runIndexerTouch(options: {
         scopeKey,
         status: "success",
         cooldownSeconds: config.cooldownSeconds,
+        runAttemptId: options.runAttemptId,
       });
 
       return {
@@ -352,6 +355,7 @@ export async function runIndexerTouch(options: {
       scopeKey,
       status: "success",
       cooldownSeconds: config.cooldownSeconds,
+      runAttemptId: options.runAttemptId,
     });
 
     return {
@@ -390,6 +394,7 @@ export async function runIndexerTouch(options: {
       status: "error",
       errorMessage: message,
       cooldownSeconds: config.cooldownSeconds,
+      runAttemptId: options.runAttemptId,
     });
 
     return {

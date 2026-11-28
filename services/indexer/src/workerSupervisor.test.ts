@@ -4,6 +4,19 @@ import { describe, expect, it, vi } from "vitest";
 import { superviseStrictWorkerChild, waitForChildWithDeadline } from "./workerSupervisor";
 
 describe("worker child deadline", () => {
+  it.each([0, Number.NaN, 14 * 60 * 1000 + 1])("does not spawn for invalid timeout %s", async (timeoutMs) => {
+    const spawnImpl = vi.fn();
+    await expect(superviseStrictWorkerChild({
+      request: { requestId: 1, scopeKey: "tcoin:11142220", citySlug: "tcoin", chainId: 11142220, source: "test", requestedAt: "now", claimedAt: "now", attemptCount: 1, runAttemptId: "00000000-0000-0000-0000-000000000001" },
+      profile: {
+        citySlug: "tcoin", chainId: 11142220, scopeKey: "tcoin:11142220", rpcUrl: "https://rpc.example.test/", cityVersion: 1,
+        contracts: { TCOIN: "0x0000000000000000000000000000000000000001" }, poolAddresses: [], initialBlock: 0, maxBlocksPerRun: 10,
+      },
+      timeoutMs, spawnImpl: spawnImpl as never,
+    })).rejects.toThrow("Worker timeout must be between");
+    expect(spawnImpl).not.toHaveBeenCalled();
+  });
+
   it("terminates the real child boundary and waits for exit before reporting timeout", async () => {
     vi.useFakeTimers();
     const child = new EventEmitter() as EventEmitter & { exitCode: number | null; kill: ReturnType<typeof vi.fn> };
@@ -29,7 +42,7 @@ describe("worker child deadline", () => {
       cityVersion: 1, contracts: { TCOIN: "0x0000000000000000000000000000000000000001" as const }, poolAddresses: [], initialBlock: 0, maxBlocksPerRun: 10,
     };
     await superviseStrictWorkerChild({
-      request: { requestId: 1, scopeKey: profile.scopeKey, citySlug: "tcoin", chainId: 11142220, source: "test", requestedAt: "now", claimedAt: "now", attemptCount: 1 },
+      request: { requestId: 1, scopeKey: profile.scopeKey, citySlug: "tcoin", chainId: 11142220, source: "test", requestedAt: "now", claimedAt: "now", attemptCount: 1, runAttemptId: "00000000-0000-0000-0000-000000000001" },
       profile, timeoutMs: 100, spawnImpl: spawnImpl as never,
     });
     expect(spawnImpl.mock.calls[0]?.[2]?.env?.INDEXER_STRICT_PROFILE_JSON).toBe(JSON.stringify(profile));

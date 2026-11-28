@@ -4,6 +4,14 @@ import type { ClaimedIndexerTouchRequest } from "./touchQueue";
 import type { StrictIndexerProfile } from "./types";
 
 type ChildLike = Pick<ChildProcess, "once" | "kill" | "exitCode">;
+export const MAX_STRICT_WORKER_TIMEOUT_MS = 14 * 60 * 1000;
+
+export function validateWorkerTimeoutMs(timeoutMs: number) {
+  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0 || timeoutMs > MAX_STRICT_WORKER_TIMEOUT_MS) {
+    throw new Error(`Worker timeout must be between 1 and ${MAX_STRICT_WORKER_TIMEOUT_MS} milliseconds.`);
+  }
+  return timeoutMs;
+}
 
 export class WorkerDeadlineError extends Error {
   constructor(timeoutMs: number) {
@@ -13,7 +21,7 @@ export class WorkerDeadlineError extends Error {
 }
 
 export async function waitForChildWithDeadline(child: ChildLike, timeoutMs: number): Promise<void> {
-  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) throw new Error("Worker timeout must be positive.");
+  validateWorkerTimeoutMs(timeoutMs);
   if (child.exitCode !== null) {
     if (child.exitCode !== 0) throw new Error("Strict indexer worker exited unsuccessfully.");
     return;
@@ -47,6 +55,7 @@ export async function superviseStrictWorkerChild(options: {
   timeoutMs: number;
   spawnImpl?: typeof spawn;
 }) {
+  validateWorkerTimeoutMs(options.timeoutMs);
   const childScript = path.resolve(process.cwd(), "scripts/indexer-strict-touch-child.ts");
   const child = (options.spawnImpl ?? spawn)(process.execPath, ["--import", "tsx", childScript, JSON.stringify(options.request)], {
     cwd: process.cwd(),

@@ -6,7 +6,7 @@ const baseEnv = {
   INDEXER_WAKE_ENABLED: "true",
   INDEXER_WAKE_URL: "https://worker.example.test/wake",
   INDEXER_CHAIN_ID: "11142220",
-  NEXT_PUBLIC_APP_ENVIRONMENT: "preview",
+  NEXT_PUBLIC_APP_ENVIRONMENT: "staging",
 } as unknown as NodeJS.ProcessEnv;
 
 function withFixtureCredentials(rawUrl: string) {

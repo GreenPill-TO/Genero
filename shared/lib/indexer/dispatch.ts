@@ -10,7 +10,7 @@ export function resolveWakeDispatchConfig(env: NodeJS.ProcessEnv = process.env) 
   const appEnvironment = env.NEXT_PUBLIC_APP_ENVIRONMENT?.trim().toLowerCase() ?? "";
   const chainId = Number(env.INDEXER_CHAIN_ID ?? "");
 
-  if (!["local", "development", "staging", "preview"].includes(appEnvironment)) {
+  if (!["local", "development", "staging"].includes(appEnvironment)) {
     return { enabled: false, reason: "production_refused" as const };
   }
   if (!enabled) return { enabled: false, reason: "dispatch_disabled" as const };
