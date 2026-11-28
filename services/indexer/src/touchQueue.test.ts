@@ -9,7 +9,7 @@ vi.mock("./index", () => ({
   runIndexerTouch: h.mockRunIndexerTouch,
 }));
 
-import { drainIndexerTouchQueueOnce } from "./touchQueue";
+import { claimStrictIndexerTouchRequest, drainIndexerTouchQueueOnce } from "./touchQueue";
 
 describe("drainIndexerTouchQueueOnce", () => {
   beforeEach(() => {
@@ -198,5 +198,34 @@ describe("drainIndexerTouchQueueOnce", () => {
       p_run_status: "error",
       p_error: "Indexer touch worker timed out after 1ms.",
     });
+  });
+});
+
+describe("claimStrictIndexerTouchRequest", () => {
+  it("verifies the RPC chain before the atomic chain-and-scope claim", async () => {
+    const rpc = vi.fn().mockResolvedValue({ data: null, error: null });
+    const schema = vi.fn().mockReturnValue({ rpc });
+    await claimStrictIndexerTouchRequest({
+      supabase: { schema } as never,
+      client: { getChainId: vi.fn().mockResolvedValue(11142220) } as never,
+      profile: {
+        citySlug: "tcoin", chainId: 11142220, scopeKey: "tcoin:11142220", rpcUrl: "https://rpc.example.test",
+        cityVersion: 1, contracts: { TCOIN: "0x0000000000000000000000000000000000000001" }, poolAddresses: [], initialBlock: 0, maxBlocksPerRun: 10,
+      },
+    });
+    expect(rpc).toHaveBeenCalledWith("claim_touch_request_for_chain_v1", { p_scope_key: "tcoin:11142220", p_chain_id: 11142220 });
+  });
+
+  it("makes no claim when the endpoint reports another chain", async () => {
+    const rpc = vi.fn();
+    await expect(claimStrictIndexerTouchRequest({
+      supabase: { schema: () => ({ rpc }) } as never,
+      client: { getChainId: vi.fn().mockResolvedValue(42220) } as never,
+      profile: {
+        citySlug: "tcoin", chainId: 11142220, scopeKey: "tcoin:11142220", rpcUrl: "https://rpc.example.test",
+        cityVersion: 1, contracts: { TCOIN: "0x0000000000000000000000000000000000000001" }, poolAddresses: [], initialBlock: 0, maxBlocksPerRun: 10,
+      },
+    })).rejects.toThrow("not Celo Sepolia");
+    expect(rpc).not.toHaveBeenCalled();
   });
 });

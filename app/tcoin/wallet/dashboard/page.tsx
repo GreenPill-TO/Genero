@@ -23,6 +23,8 @@ import {
 } from "@tcoin/wallet/components/dashboard/authenticated-ui";
 import { cn } from "@shared/utils/classnames";
 import { useUserSettings } from "@shared/hooks/useUserSettings";
+import { useIndexerTrigger } from "@shared/hooks/useIndexerTrigger";
+import type { IndexerTouchResponse } from "@shared/lib/indexer/types";
 
 const VALID_TAB_KEYS = new Set(["home", "receive", "send", "contacts", "more", "history"]);
 const FOCUSED_TAB_KEYS = new Set(["receive", "send", "contacts", "history"]);
@@ -134,7 +136,10 @@ export default function Dashboard() {
   const [cachedContacts, setCachedContacts] = useState<ContactRecord[] | null>(null);
   const [receiveQrVisible, setReceiveQrVisible] = useState(true);
   const [loadedTabs, setLoadedTabs] = useState<Partial<Record<TabKey, AsyncTabComponent>>>({});
+  const [refreshState, setRefreshState] = useState<IndexerTouchResponse | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
   const router = useRouter();
+  const { triggerNow: refreshWalletData } = useIndexerTrigger({ enabled: isAuthenticated, citySlug: "tcoin" });
   const experienceMode: UserSettingsExperienceMode = bootstrap?.preferences.experienceMode ?? "simple";
   const pendingPaymentIntent: UserSettingsPendingPaymentIntent | null =
     bootstrap?.signup?.pendingPaymentIntent ?? null;
@@ -193,6 +198,11 @@ export default function Dashboard() {
         next = "home";
       }
       preloadTab(next);
+      if (next === "history") {
+        void refreshWalletData().then(setRefreshState).catch(() => {
+          setRefreshState({ scopeKey: "tcoin:11142220", started: false, queued: false, skipped: true, dispatchStatus: "unavailable", reason: "wake_unavailable" });
+        });
+      }
       setActiveTab(next);
       if (next === "home") {
         router.push("/dashboard");
@@ -203,8 +213,19 @@ export default function Dashboard() {
         setReceiveQrVisible(options?.showReceiveQr ?? true);
       }
     },
-    [preloadTab, router, validTabs]
+    [preloadTab, refreshWalletData, router, validTabs]
   );
+
+  const handleRefreshWalletData = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      setRefreshState(await refreshWalletData());
+    } catch {
+      setRefreshState({ scopeKey: "tcoin:11142220", started: false, queued: false, skipped: true, dispatchStatus: "unavailable", reason: "wake_unavailable" });
+    } finally {
+      setRefreshing(false);
+    }
+  }, [refreshWalletData]);
 
   const handleContactsResolved = useCallback((records: ContactRecord[]) => {
     setCachedContacts((current) => (areContactRecordsEqual(current, records) ? current : records));
@@ -397,6 +418,20 @@ export default function Dashboard() {
             description={pageCopy.description}
             actions={introActions}
           />
+          <div className="mb-4 flex flex-wrap items-center gap-3">
+            <button type="button" className={walletActionButtonClass} disabled={refreshing} onClick={() => void handleRefreshWalletData()}>
+              {refreshing ? "Refreshing wallet data…" : "Refresh wallet data"}
+            </button>
+            {refreshState ? (
+              <p role="status" className="text-sm text-muted-foreground">
+                {refreshState.dispatchStatus === "dispatched"
+                  ? "Wallet refresh dispatched."
+                  : refreshState.queued || refreshState.reason === "already_queued"
+                    ? "Wallet refresh queued; worker unavailable."
+                    : "Wallet refresh unavailable."}
+              </p>
+            ) : null}
+          </div>
           <WalletSection className="p-0">
             <div className="p-5 sm:p-6">
               <div data-testid="dashboard-tab-content" className={taskContentClass}>

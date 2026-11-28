@@ -1,188 +1,61 @@
 /** @vitest-environment node */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const h = vi.hoisted(() => ({
-  mockGetUser: vi.fn(),
-  mockRpc: vi.fn(),
-  mockServiceRoleRpc: vi.fn(),
-  mockIsLocalOrDevelopmentEnvironment: vi.fn(),
-}));
-
-vi.mock("@shared/lib/supabase/server", () => ({
-  createClient: () => ({
-    auth: {
-      getUser: h.mockGetUser,
-    },
-    rpc: h.mockRpc,
-  }),
-}));
-
-vi.mock("@shared/lib/supabase/serviceRoleCore", () => ({
-  createServiceRoleClientCore: () => ({
-    rpc: h.mockServiceRoleRpc,
-  }),
-}));
-
-vi.mock("@shared/lib/bia/apiAuth", () => ({
-  isLocalOrDevelopmentEnvironment: h.mockIsLocalOrDevelopmentEnvironment,
-}));
-
+const h = vi.hoisted(() => ({ getUser: vi.fn(), rpc: vi.fn(), dispatch: vi.fn() }));
+vi.mock("@shared/lib/supabase/server", () => ({ createClient: () => ({ auth: { getUser: h.getUser }, rpc: h.rpc }) }));
+vi.mock("@shared/lib/indexer/dispatch", () => ({ CELO_SEPOLIA_CHAIN_ID: 11142220, dispatchIndexerWake: h.dispatch }));
 import { POST } from "./route";
+
+function request(body?: Record<string, unknown>, bearer = "verified-user-token") {
+  return new Request("http://localhost/api/indexer/touch", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${bearer}`, "Content-Type": "application/json" },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+}
 
 describe("POST /api/indexer/touch", () => {
   beforeEach(() => {
-    h.mockGetUser.mockReset();
-    h.mockRpc.mockReset();
-    h.mockServiceRoleRpc.mockReset();
-    h.mockIsLocalOrDevelopmentEnvironment.mockReset();
+    h.getUser.mockReset(); h.rpc.mockReset(); h.dispatch.mockReset();
     process.env.NEXT_PUBLIC_CITYCOIN = "tcoin";
-    process.env.INDEXER_CHAIN_ID = "42220";
+    process.env.INDEXER_CHAIN_ID = "11142220";
+    h.getUser.mockResolvedValue({ data: { user: { id: "auth-user-1" } }, error: null });
+    h.dispatch.mockResolvedValue({ dispatchStatus: "dispatched" });
   });
 
-  it("requires an authenticated user outside local/development environments", async () => {
-    h.mockIsLocalOrDevelopmentEnvironment.mockReturnValue(false);
-    h.mockGetUser.mockResolvedValue({ data: { user: null }, error: null });
-
+  it("requires a verified bearer even in development", async () => {
     const response = await POST(new Request("http://localhost/api/indexer/touch", { method: "POST" }));
-
     expect(response.status).toBe(401);
-    await expect(response.json()).resolves.toMatchObject({ error: "Unauthorized" });
-    expect(h.mockRpc).not.toHaveBeenCalled();
+    expect(h.rpc).not.toHaveBeenCalled();
   });
 
-  it("rejects city scopes other than the configured city", async () => {
-    h.mockIsLocalOrDevelopmentEnvironment.mockReturnValue(false);
-    h.mockGetUser.mockResolvedValue({ data: { user: { id: "auth-user-1" } }, error: null });
+  it("fails closed before queueing when Sepolia is not explicitly configured", async () => {
+    process.env.INDEXER_CHAIN_ID = "42220";
+    const response = await POST(request());
+    expect(response.status).toBe(503);
+    expect(h.rpc).not.toHaveBeenCalled();
+  });
 
-    const response = await POST(
-      new Request("http://localhost/api/indexer/touch", {
-        method: "POST",
-        body: JSON.stringify({ citySlug: "othercoin" }),
-      })
-    );
-
+  it("rejects a different city before queueing", async () => {
+    const response = await POST(request({ citySlug: "othercoin" }));
     expect(response.status).toBe(400);
-    await expect(response.json()).resolves.toMatchObject({
-      error: 'Indexer touch only supports the configured city scope "tcoin".',
-    });
-    expect(h.mockRpc).not.toHaveBeenCalled();
+    expect(h.rpc).not.toHaveBeenCalled();
   });
 
-  it("queues an accepted request through the public RPC", async () => {
-    h.mockIsLocalOrDevelopmentEnvironment.mockReturnValue(false);
-    h.mockGetUser.mockResolvedValue({ data: { user: { id: "auth-user-1" } }, error: null });
-    h.mockRpc.mockResolvedValue({
-      data: {
-        scopeKey: "tcoin:42220",
-        runStatus: "queued",
-        queued: true,
-        skipped: false,
-        requestId: 12,
-        requestedAt: "2026-04-26T12:00:00.000Z",
-      },
-      error: null,
-    });
-
-    const response = await POST(
-      new Request("http://localhost/api/indexer/touch", {
-        method: "POST",
-        body: JSON.stringify({ citySlug: "tcoin" }),
-      })
-    );
-
+  it("queues Sepolia work and forwards only the verified bearer to the dispatcher", async () => {
+    h.rpc.mockResolvedValue({ data: { scopeKey: "tcoin:11142220", runStatus: "queued", queued: true, skipped: false, requestId: 12 }, error: null });
+    const response = await POST(request({ citySlug: "tcoin" }));
     expect(response.status).toBe(202);
-    await expect(response.json()).resolves.toMatchObject({
-      scopeKey: "tcoin:42220",
-      started: true,
-      queued: true,
-      skipped: false,
-      runStatus: "queued",
-      requestId: 12,
-    });
-    expect(h.mockRpc).toHaveBeenCalledWith("request_indexer_touch_v1", {
-      p_city_slug: "tcoin",
-      p_chain_id: 42220,
-      p_source: "next-api",
-    });
-    expect(h.mockServiceRoleRpc).not.toHaveBeenCalled();
+    await expect(response.json()).resolves.toMatchObject({ scopeKey: "tcoin:11142220", started: true, queued: true, dispatchStatus: "dispatched" });
+    expect(h.rpc).toHaveBeenCalledWith("request_indexer_touch_v1", { p_city_slug: "tcoin", p_chain_id: 11142220, p_source: "next-api" });
+    expect(h.dispatch).toHaveBeenCalledWith({ bearer: "verified-user-token", scopeKey: "tcoin:11142220", requestId: 12 });
   });
 
-  it("returns skipped queue metadata when a request is already queued", async () => {
-    h.mockIsLocalOrDevelopmentEnvironment.mockReturnValue(false);
-    h.mockGetUser.mockResolvedValue({ data: { user: { id: "auth-user-1" } }, error: null });
-    h.mockRpc.mockResolvedValue({
-      data: {
-        scopeKey: "othercoin:12345",
-        runStatus: "queued",
-        queued: false,
-        skipped: true,
-        reason: "already_queued",
-        requestId: 42,
-        requestedAt: "2026-04-26T12:01:00.000Z",
-      },
-      error: null,
-    });
-    process.env.NEXT_PUBLIC_CITYCOIN = "othercoin";
-    process.env.INDEXER_CHAIN_ID = "12345";
-
-    const response = await POST(new Request("http://localhost/api/indexer/touch", { method: "POST" }));
-
-    expect(response.status).toBe(200);
-    await expect(response.json()).resolves.toMatchObject({
-      scopeKey: "othercoin:12345",
-      started: false,
-      queued: false,
-      skipped: true,
-      reason: "already_queued",
-      runStatus: "queued",
-      requestId: 42,
-    });
-  });
-
-  it("uses the local-only service-role fallback when no user is present in local/development", async () => {
-    h.mockIsLocalOrDevelopmentEnvironment.mockReturnValue(true);
-    h.mockGetUser.mockResolvedValue({ data: { user: null }, error: null });
-    h.mockServiceRoleRpc.mockResolvedValue({
-      data: {
-        scopeKey: "tcoin:42220",
-        runStatus: "queued",
-        queued: true,
-        skipped: false,
-        requestId: 15,
-        requestedAt: "2026-04-27T01:00:00.000Z",
-      },
-      error: null,
-    });
-
-    const response = await POST(new Request("http://localhost/api/indexer/touch", { method: "POST" }));
-
-    expect(response.status).toBe(202);
-    await expect(response.json()).resolves.toMatchObject({
-      scopeKey: "tcoin:42220",
-      started: true,
-      queued: true,
-      skipped: false,
-      requestId: 15,
-      runStatus: "queued",
-    });
-    expect(h.mockRpc).not.toHaveBeenCalled();
-    expect(h.mockServiceRoleRpc).toHaveBeenCalledWith("request_indexer_touch_v1", {
-      p_city_slug: "tcoin",
-      p_chain_id: 42220,
-      p_source: "next-api",
-    });
-  });
-
-  it("redacts Supabase client configuration errors", async () => {
-    h.mockIsLocalOrDevelopmentEnvironment.mockReturnValue(true);
-    h.mockGetUser.mockResolvedValue({ data: { user: null }, error: null });
-    h.mockServiceRoleRpc.mockRejectedValue(new Error("Missing SUPABASE_SERVICE_ROLE_KEY"));
-
-    const response = await POST(new Request("http://localhost/api/indexer/touch", { method: "POST" }));
-
-    expect(response.status).toBe(500);
-    await expect(response.json()).resolves.toMatchObject({
-      error: "Indexer touch is not configured for this environment.",
-    });
+  it("wakes an existing queued request so a later deliberate click retries a failed wake", async () => {
+    h.rpc.mockResolvedValue({ data: { scopeKey: "tcoin:11142220", runStatus: "queued", queued: false, skipped: true, reason: "already_queued", requestId: 42 }, error: null });
+    h.dispatch.mockResolvedValue({ dispatchStatus: "unavailable", reason: "wake_unreachable" });
+    const response = await POST(request());
+    await expect(response.json()).resolves.toMatchObject({ queued: false, dispatchStatus: "unavailable", reason: "wake_unreachable", requestId: 42 });
+    expect(h.dispatch).toHaveBeenCalledTimes(1);
   });
 });

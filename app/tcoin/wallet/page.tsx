@@ -8,6 +8,7 @@ import { useAuth } from "@shared/api/hooks/useAuth";
 import { useModal } from "@shared/contexts/ModalContext";
 import SignInModal from "@tcoin/wallet/components/modals/SignInModal";
 import { Footer } from "@tcoin/wallet/components/footer";
+import { triggerIndexerTouch } from "@shared/lib/indexer/trigger";
 
 export default function HomePage() {
   const router = useRouter();
@@ -18,7 +19,10 @@ export default function HomePage() {
     e: MouseEvent<HTMLAnchorElement>
   ) => {
     e.preventDefault();
-    if (isAuthenticated) router.push("/dashboard");
+    if (isAuthenticated) {
+      void triggerIndexerTouch().catch(() => undefined);
+      router.push("/dashboard");
+    }
     else
       openModal({
         content: (

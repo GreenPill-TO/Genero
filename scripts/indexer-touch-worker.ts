@@ -1,6 +1,7 @@
 import { loadRepoEnv } from "./load-repo-env.ts";
 import { createServiceRoleClientCore } from "../shared/lib/supabase/serviceRoleCore.ts";
 import { drainIndexerTouchQueueOnce } from "../services/indexer/src/touchQueue.ts";
+import { resolveStrictIndexerProfile } from "../services/indexer/src/config.ts";
 
 loadRepoEnv();
 
@@ -21,6 +22,10 @@ function resolveWorkerTimeoutMs() {
 }
 
 async function main() {
+  if ((process.env.NEXT_PUBLIC_APP_ENVIRONMENT ?? "").trim().toLowerCase() !== "production") {
+    resolveStrictIndexerProfile();
+    throw new Error("Non-Production queue work must use the authenticated strict wake receiver.");
+  }
   const supabase = createServiceRoleClientCore({
     context: "indexer touch worker",
   });

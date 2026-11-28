@@ -1,5 +1,13 @@
 # Technical Specification: Genero
 
+## Lazy Celo Sepolia indexer wake (issue #102)
+
+- Dev/Preview wallet indexing is action-only. Authenticated **Open my wallet**, the dashboard **Refresh wallet data** control, and a deliberate History selection may enqueue and wake work. Mount, elapsed time, focus, visibility, passive auth events, preload, URL synchronisation and ordinary reads do not.
+- Browser requests coalesce while in flight. `POST /api/indexer/touch` requires a verified user bearer even in development, queues through the authenticated RPC, then forwards that bearer only to one fixed credential-free wake URL. Dispatch defaults off and reports queued, dispatched or unavailable without claiming completion.
+- The external receiver independently verifies the user against its configured Supabase project. It refuses Production, requires an explicit city/`11142220`/scope/RPC/contracts/bounded-pool profile, verifies the RPC chain before the service-only atomic chain-and-scope claim, and runs one child per accepted wake. Strict execution bypasses global registry bootstrap, Sarafu enumeration, TorontoCoin mainnet defaults/components and tracker pulls.
+- A deadline terminates and reaps the child before the receiver records failure. This prevents later worker-process writes, but cannot roll back a remote SQL request already accepted before exit; database locks and idempotency remain authoritative.
+- Legacy Production configuration remains a separate explicit path. Non-Production legacy CLI use fails closed and no recurring Dev/Preview scheduler is part of this design.
+
 ## Stack
 
 - **Framework**: Next.js 14.2.x (App Router, ISR ready)

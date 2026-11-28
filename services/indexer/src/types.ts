@@ -35,6 +35,18 @@ export type VoucherScopeSummary = {
 
 export type CityContracts = Partial<Record<ContractKey, Address>>;
 
+export type StrictIndexerProfile = {
+  citySlug: string;
+  chainId: 11142220;
+  scopeKey: string;
+  rpcUrl: string;
+  cityVersion: number;
+  contracts: CityContracts;
+  poolAddresses: Address[];
+  initialBlock: number;
+  maxBlocksPerRun: number;
+};
+
 export type TorontoCoinRuntimeEnrichment = {
   chainId: number;
   liquidityRouter: Address;

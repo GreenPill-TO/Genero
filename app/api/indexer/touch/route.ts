@@ -1,10 +1,8 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@shared/lib/supabase/server";
-import { isLocalOrDevelopmentEnvironment } from "@shared/lib/bia/apiAuth";
-import { createServiceRoleClientCore } from "@shared/lib/supabase/serviceRoleCore";
+import { CELO_SEPOLIA_CHAIN_ID, dispatchIndexerWake } from "@shared/lib/indexer/dispatch";
 
 const DEFAULT_CITY_SLUG = "tcoin";
-const DEFAULT_CHAIN_ID = 42220;
 
 function normaliseCitySlug(value?: string | null) {
   const trimmed = value?.trim().toLowerCase();
@@ -21,7 +19,12 @@ function getConfiguredCitySlug() {
 
 function getConfiguredChainId() {
   const parsed = Number(process.env.INDEXER_CHAIN_ID ?? "");
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_CHAIN_ID;
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+}
+
+function readBearer(req: Request) {
+  const value = req.headers.get("authorization")?.trim() ?? "";
+  return /^Bearer\s+\S+$/i.test(value) ? value.replace(/^Bearer\s+/i, "") : null;
 }
 
 function getSafeIndexerTouchError(error: unknown) {
@@ -39,13 +42,14 @@ function getSafeIndexerTouchError(error: unknown) {
 export async function POST(req: Request) {
   try {
     const supabase = createClient();
-    const isLocalOrDevelopment = isLocalOrDevelopmentEnvironment();
+    const bearer = readBearer(req);
+    if (!bearer) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     const {
       data: { user },
       error: userError,
-    } = await supabase.auth.getUser();
+    } = await supabase.auth.getUser(bearer);
 
-    if ((userError || !user) && !isLocalOrDevelopment) {
+    if (userError || !user) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
@@ -57,6 +61,13 @@ export async function POST(req: Request) {
     }
 
     const configuredCitySlug = getConfiguredCitySlug();
+    const configuredChainId = getConfiguredChainId();
+    if (configuredChainId !== CELO_SEPOLIA_CHAIN_ID) {
+      return NextResponse.json(
+        { error: "Wallet refresh is unavailable until Celo Sepolia is configured." },
+        { status: 503 }
+      );
+    }
     const requestedCitySlug = normaliseCitySlug(body.citySlug) || configuredCitySlug;
     if (requestedCitySlug !== configuredCitySlug) {
       return NextResponse.json(
@@ -67,11 +78,9 @@ export async function POST(req: Request) {
       );
     }
 
-    const rpcClient = user || !isLocalOrDevelopment ? supabase : createServiceRoleClientCore();
-
-    const { data, error } = await rpcClient.rpc("request_indexer_touch_v1", {
+    const { data, error } = await supabase.rpc("request_indexer_touch_v1", {
       p_city_slug: requestedCitySlug,
-      p_chain_id: getConfiguredChainId(),
+      p_chain_id: configuredChainId,
       p_source: "next-api",
     });
 
@@ -91,8 +100,8 @@ export async function POST(req: Request) {
     };
 
     const payload = {
-      scopeKey: result.scopeKey ?? `${requestedCitySlug}:${getConfiguredChainId()}`,
-      started: Boolean(result.queued),
+      scopeKey: result.scopeKey ?? `${requestedCitySlug}:${configuredChainId}`,
+      started: false,
       queued: Boolean(result.queued),
       skipped: Boolean(result.skipped),
       reason: result.reason,
@@ -102,7 +111,20 @@ export async function POST(req: Request) {
       runStatus: result.runStatus,
     };
 
-    return NextResponse.json(payload, { status: result.queued ? 202 : 200 });
+    const shouldWake = result.queued || result.reason === "already_queued";
+    const dispatch = shouldWake
+      ? await dispatchIndexerWake({ bearer, scopeKey: payload.scopeKey, requestId: result.requestId })
+      : { dispatchStatus: "not_requested" as const, reason: result.reason };
+
+    return NextResponse.json(
+      {
+        ...payload,
+        started: dispatch.dispatchStatus === "dispatched",
+        dispatchStatus: dispatch.dispatchStatus,
+        reason: dispatch.reason ?? payload.reason,
+      },
+      { status: result.queued ? 202 : 200 }
+    );
   } catch (error) {
     return NextResponse.json({ error: getSafeIndexerTouchError(error) }, { status: 500 });
   }

@@ -34,6 +34,7 @@ export type IndexerTouchResponse = {
   nextEligibleAt?: string;
   runStatus?: IndexerRunStatus;
   error?: string;
+  dispatchStatus?: "dispatched" | "unavailable" | "not_requested";
   ingestion?: {
     source: "tracker" | "rpc";
     fromBlock: number;

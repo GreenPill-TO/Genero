@@ -1,5 +1,13 @@
 # Wallet Release Runbook
 
+## Lazy Dev/Preview indexer boundary (issue #102)
+
+Dev/Preview no longer uses the recurring scheduler procedure below. Keep `INDEXER_WAKE_ENABLED=false` until an operator has configured and reviewed one fixed external receiver, its matching Supabase verifier/worker project, and `INDEXER_STRICT_PROFILE_JSON` for Celo Sepolia `11142220`. The profile must contain explicit city contracts and an explicit bounded pool list; an empty list is valid when no reviewed test pool is deployed. Do not reuse `tcoin:42220`, Forno, global registry discovery or Production runtime addresses.
+
+Source-only checks do not prove hosted reachability, deployed test contracts, funded activity, or scheduler state. The Nov 28 Q2 assessment remains **do not run**: origin/dev `d17ac498` exposed a mainnet Preview RPC and no effective hosted worker/recurrence evidence. No Q2 invocation or scheduler change occurred. Noak's later clarification removes per-item labels/provenance as a gate; the outstanding boundary is effective Sepolia-only endpoint/execution plus mixed-queue chain-and-scope isolation. This change authorizes no hosted configuration, recurrence, Production, minting, payment or transfer.
+
+Use `scripts/indexer-strict-chain-claim.fixture.sql` only against an admitted isolated local database after migrations. It verifies service-only grants, mixed-chain/scope exclusion and stale in-scope reclaim inside a rolled-back transaction.
+
 ## Purpose
 
 Use this runbook to take the TorontoCoin wallet from "build is green" to "release is safe". It ties the current repo state to the exact env, validation, smoke, cron, indexer, and rollback checks needed before and after a production push.

@@ -2,6 +2,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { runIndexerTouch } from "./index";
 import { completeRun } from "./state/runControl";
 import type { IndexerTouchResult } from "./types";
+import type { PublicClient } from "viem";
+import type { StrictIndexerProfile } from "./types";
 
 export type ClaimedIndexerTouchRequest = {
   requestId: number;
@@ -101,6 +103,68 @@ export async function claimIndexerTouchRequest(options: {
   }
 
   return parseClaimedRequest(data);
+}
+
+export async function claimStrictIndexerTouchRequest(options: {
+  supabase: SupabaseClient<any, any, any>;
+  client: PublicClient;
+  profile: StrictIndexerProfile;
+}): Promise<ClaimedIndexerTouchRequest | null> {
+  if (options.profile.chainId !== 11142220 || options.profile.scopeKey !== `${options.profile.citySlug}:11142220`) {
+    throw new Error("Strict queue claim requires the configured Celo Sepolia city scope.");
+  }
+  const rpcChainId = await options.client.getChainId();
+  if (rpcChainId !== options.profile.chainId) {
+    throw new Error("Strict queue claim refused an RPC endpoint that is not Celo Sepolia 11142220.");
+  }
+
+  const { data, error } = await options.supabase.schema("indexer").rpc("claim_touch_request_for_chain_v1", {
+    p_scope_key: options.profile.scopeKey,
+    p_chain_id: options.profile.chainId,
+  });
+  if (error) throw new Error(`Failed to claim strict indexer touch request: ${error.message}`);
+  const claimed = parseClaimedRequest(data);
+  if (claimed && (claimed.scopeKey !== options.profile.scopeKey || claimed.chainId !== options.profile.chainId)) {
+    throw new Error("Strict queue claim returned a request outside its configured chain and scope.");
+  }
+  return claimed;
+}
+
+export async function executeClaimedStrictIndexerTouchRequest(options: {
+  supabase: SupabaseClient<any, any, any>;
+  client: PublicClient;
+  profile: StrictIndexerProfile;
+  request: ClaimedIndexerTouchRequest;
+}) {
+  if (options.request.scopeKey !== options.profile.scopeKey || options.request.chainId !== options.profile.chainId) {
+    throw new Error("Claimed request does not match the strict indexer profile.");
+  }
+  try {
+    const result = await runIndexerTouch({
+      supabase: options.supabase,
+      citySlug: options.request.citySlug,
+      strictProfile: options.profile,
+      client: options.client,
+    });
+    await completeIndexerTouchRequest({
+      supabase: options.supabase,
+      requestId: options.request.requestId,
+      status: result.runStatus === "error" ? "failed" : "completed",
+      runStatus: result.runStatus === "error" ? "error" : result.runStatus === "skipped" ? "skipped" : "success",
+      error: result.error,
+    });
+    return result;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Unknown strict indexer error";
+    await completeIndexerTouchRequest({
+      supabase: options.supabase,
+      requestId: options.request.requestId,
+      status: "failed",
+      runStatus: "error",
+      error: message,
+    });
+    throw error;
+  }
 }
 
 export async function completeIndexerTouchRequest(options: {

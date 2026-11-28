@@ -3,7 +3,6 @@ import { Session } from "@supabase/supabase-js";
 import { QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { toast } from "react-toastify";
-import { triggerIndexerTouch } from "@shared/lib/indexer/trigger";
 import { setSessionSnapshot } from "@shared/lib/supabase/session";
 import { fetchCubidData } from "../services/cubidService";
 import { fetchCubidDataFromSupabase, fetchUserByContact, getSession, signOut, updateCubidDataInSupabase } from "../services/supabaseService";
@@ -38,11 +37,6 @@ function broadcastAuthState(event: string, session: Session | null) {
     syncAuthStateForClient(queryClient, session);
   });
 
-  if (session && event === "SIGNED_IN") {
-    void triggerIndexerTouch().catch(() => {
-      // Indexer trigger is best-effort and should not affect auth flow.
-    });
-  }
 }
 
 function trackQueryClient(queryClient: QueryClient) {

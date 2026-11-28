@@ -1,5 +1,12 @@
 # Functional Specification: Genero
 
+## User-triggered wallet refresh
+
+- The authenticated wallet stays idle until the user opens the wallet, selects History, or clicks **Refresh wallet data**. Old one- and five-minute windows, focus/visibility changes, sign-in notifications, SpareChange and contract-management renders do not start indexing.
+- The control reports whether work was dispatched, remains queued because the worker is unavailable, or is unavailable before queueing. Queue acceptance is not presented as completed indexing.
+- Concurrent clicks share one browser request; database claims provide cross-instance exclusion. If a wake fails after queueing, another deliberate click retries the existing queued request immediately without a timer or autonomous drain.
+- Current Dev/Preview work is Celo Sepolia `11142220` only. Missing/mismatched city, chain, scope, RPC, profile, authentication or Production mode stops strict execution before claim.
+
 ## Overview
 
 Genero is a multi-city, modular platform enabling the creation and operation of local digital currencies—"CityCoins"—that reinforce community wealth and sustainable economies. The first implementation is Toronto Coin (T-Coin).
